@@ -1,6 +1,7 @@
 'use client';
 
 import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { useIsomorphicLayoutEffect } from '@/hooks/use-isomorphic-layout-effect';
 import type { UiExtension } from '../types';
 import { DomBundleUiExtensionRuntime } from './dom-bundle-runtime';
 import type {
@@ -9,6 +10,7 @@ import type {
   UiExtensionRuntime,
   UiExtensionRuntimeError,
   UiExtensionRuntimeType,
+  UiExtensionScriptUrlResolver,
 } from './types';
 
 export interface UiExtensionRuntimeHostProps {
@@ -17,6 +19,7 @@ export interface UiExtensionRuntimeHostProps {
   context: UiExtensionContext;
   initialProps?: UiExtensionInitialProps;
   runtimeType?: Extract<UiExtensionRuntimeType, 'dom-bundle'>;
+  resolveScriptUrl?: UiExtensionScriptUrlResolver;
   onError?(error: UiExtensionRuntimeError): void;
 }
 
@@ -102,15 +105,21 @@ function UiExtensionRuntimeHostContainer({
   initialProps,
   runtimeType = 'dom-bundle',
   onError,
+  resolveScriptUrl,
 }: UiExtensionRuntimeHostProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeRef = useRef<UiExtensionRuntime | undefined>(undefined);
   const onErrorRef = useRef(onError);
+  const resolveScriptUrlRef = useRef(resolveScriptUrl);
   const extensionKey = useMemo(() => getExtensionKey(extension), [extension]);
 
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
+
+  useIsomorphicLayoutEffect(() => {
+    resolveScriptUrlRef.current = resolveScriptUrl;
+  }, [resolveScriptUrl]);
 
   useEffect(() => {
     const runtime = createUiExtensionRuntime(runtimeType);
@@ -121,6 +130,7 @@ function UiExtensionRuntimeHostContainer({
       apiHost,
       context,
       initialProps,
+      resolveScriptUrl: resolveScriptUrlRef.current,
       container: containerRef.current || undefined,
       onError: error => onErrorRef.current?.(error),
     });

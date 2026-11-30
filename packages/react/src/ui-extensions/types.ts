@@ -5,6 +5,7 @@ import type {
   UiExtensionInitialProps,
   UiExtensionRuntimeError,
   UiExtensionRuntimeType,
+  UiExtensionScriptUrlResolver,
 } from './runtime/types';
 
 export type UiExtensionTargetId = string;
@@ -46,6 +47,7 @@ export interface TargetProps {
   locale?: string;
   currencyCode?: string;
   theme?: UiExtensionContext['theme'];
+  resolveScriptUrl?: UiExtensionScriptUrlResolver;
   onExtensionError?(error: UiExtensionRuntimeError): void;
 }
 

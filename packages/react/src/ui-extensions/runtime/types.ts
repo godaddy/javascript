@@ -4,6 +4,9 @@ export type UiExtensionRuntimeType = 'dom-bundle' | 'worker-sdk';
 
 export type UiExtensionInitialProps = Record<string, unknown>;
 
+/** Host-controlled bundle URL override, for example a local development asset. */
+export type UiExtensionScriptUrlResolver = (extension: UiExtension) => string;
+
 export interface UiExtensionContext {
   target: string;
   storeId?: string;
@@ -94,6 +97,7 @@ export interface UiExtensionRuntimeMountInput {
   initialProps?: UiExtensionInitialProps;
   capabilities?: UiExtensionCapabilities;
   apiHost?: string;
+  resolveScriptUrl?: UiExtensionScriptUrlResolver;
   container?: HTMLElement;
   onRender?(tree: UiExtensionComponentTree): void;
   onResize?(size: { height?: number; width?: number }): void;

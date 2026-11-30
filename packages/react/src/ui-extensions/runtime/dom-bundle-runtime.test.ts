@@ -76,6 +76,53 @@ describe('DomBundleUiExtensionRuntime', () => {
     expect(errors[0]?.code).toBe('invalid_module_contract');
   });
 
+  it('loads and mounts the host-resolved bundle', async () => {
+    const runtime = new DomBundleUiExtensionRuntime();
+    const mount = vi.fn();
+    const onError = vi.fn();
+    const extension = createExtension();
+    const resolveScriptUrl = vi.fn(() => '/api/ui-extensions/preview.js');
+    const mountPromise = runtime.mount({
+      extension,
+      context: { target: extension.target || '' },
+      container: document.createElement('div'),
+      onError,
+      resolveScriptUrl,
+    });
+
+    const script = await getLastScript();
+    expect(resolveScriptUrl).toHaveBeenCalledWith(extension);
+    expect(script.src).toBe(
+      `${window.location.origin}/api/ui-extensions/preview.js`
+    );
+    window.GoDaddyUiExtensions?.register({ mount });
+    script.dispatchEvent(new Event('load'));
+    await mountPromise;
+
+    expect(mount).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+    await runtime.unmount();
+  });
+
+  it('does not load a script when the host URL resolver fails', async () => {
+    const runtime = new DomBundleUiExtensionRuntime();
+    const onError = vi.fn();
+    await runtime.mount({
+      extension: createExtension(),
+      context: { target: 'checkout.test-target' },
+      container: document.createElement('div'),
+      onError,
+      resolveScriptUrl: () => {
+        throw new Error('Unavailable bundle');
+      },
+    });
+
+    expect(document.querySelector('script')).toBeNull();
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'invalid_script_url' })
+    );
+  });
+
   it('calls update and unmount on the registered contract', async () => {
     const runtime = new DomBundleUiExtensionRuntime();
     const container = document.createElement('div');

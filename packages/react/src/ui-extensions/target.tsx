@@ -52,6 +52,7 @@ export function Target({
   locale,
   currencyCode,
   theme,
+  resolveScriptUrl,
   onExtensionError,
 }: TargetProps) {
   const { apiHost, debug } = useGoDaddyContext();
@@ -143,6 +144,7 @@ export function Target({
             key={extension.id}
             onError={onExtensionError}
             runtimeType={runtime}
+            resolveScriptUrl={resolveScriptUrl}
           />
         ))}
       </>

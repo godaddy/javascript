@@ -19,4 +19,5 @@ export type {
   UiExtensionRuntimeMountInput,
   UiExtensionRuntimeType,
   UiExtensionRuntimeUpdateInput,
+  UiExtensionScriptUrlResolver,
 } from './types';

@@ -1,5 +1,6 @@
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGoDaddyContext } from '@/godaddy-provider';
 import { useEnabledStoreUiExtensions } from './hooks';
 import { Target } from './target';
@@ -31,6 +32,12 @@ function mockHookResult(overrides = {}) {
 }
 
 describe('Target', () => {
+  afterEach(() => {
+    cleanup();
+    document.head.innerHTML = '';
+    delete window.GoDaddyUiExtensions;
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseGoDaddyContext.mockReturnValue({
@@ -139,6 +146,61 @@ describe('Target', () => {
     );
 
     expect(output).not.toContain('Failed to load extensions');
+  });
+
+  it('forwards a local bundle resolver and preserves a mounted extension across callback identities', async () => {
+    const extension: UiExtension = {
+      id: 'extension-1',
+      applicationId: 'app-1',
+      releaseId: 'release-1',
+      type: 'embed',
+      target: 'some.target',
+    };
+    const apps: EnabledStoreUiExtensionApp[] = [
+      {
+        id: 'app-1',
+        name: 'Local app',
+        release: null,
+        uiExtensions: [extension],
+      },
+    ];
+    const mount = vi.fn();
+    const unmount = vi.fn();
+    const resolveScriptUrl = vi.fn(() => '/api/ui-extensions/preview.js');
+    const view = render(
+      <Target
+        apps={apps}
+        id='some.target'
+        resolveScriptUrl={resolveScriptUrl}
+      />
+    );
+    await waitFor(() =>
+      expect(document.querySelector('script')).not.toBeNull()
+    );
+    const script = document.querySelector('script') as HTMLScriptElement;
+    expect(script.src).toBe(
+      `${window.location.origin}/api/ui-extensions/preview.js`
+    );
+
+    await act(async () => {
+      window.GoDaddyUiExtensions?.register({ mount, unmount });
+      script.dispatchEvent(new Event('load'));
+    });
+    await waitFor(() => expect(mount).toHaveBeenCalledOnce());
+
+    view.rerender(
+      <Target
+        apps={apps}
+        id='some.target'
+        resolveScriptUrl={() => '/api/ui-extensions/preview.js'}
+      />
+    );
+    expect(document.querySelector('script')).toBeNull();
+    expect(resolveScriptUrl).toHaveBeenCalledOnce();
+    expect(mount).toHaveBeenCalledOnce();
+    expect(unmount).not.toHaveBeenCalled();
+    view.unmount();
+    await waitFor(() => expect(unmount).toHaveBeenCalledOnce());
   });
 });
 

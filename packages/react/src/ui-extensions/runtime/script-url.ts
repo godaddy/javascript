@@ -1,5 +1,8 @@
 import type { UiExtension } from '../types';
-import type { UiExtensionRuntimeError } from './types';
+import type {
+  UiExtensionRuntimeError,
+  UiExtensionScriptUrlResolver,
+} from './types';
 
 export type BuildUiExtensionScriptUrlResult =
   | { success: true; url: string }
@@ -20,7 +23,8 @@ export function getUiExtensionCdnBaseUrl(apiHost?: string) {
 
 export function getUiExtensionScriptUrl(
   extension: UiExtension,
-  apiHost?: string
+  apiHost?: string,
+  resolveScriptUrl?: UiExtensionScriptUrlResolver
 ): BuildUiExtensionScriptUrlResult {
   const { applicationId, id, releaseId, target } = extension;
 
@@ -41,6 +45,32 @@ export function getUiExtensionScriptUrl(
   }
 
   try {
+    if (resolveScriptUrl) {
+      const resolved = resolveScriptUrl(extension);
+      if (typeof resolved !== 'string' || !resolved.trim()) {
+        throw new Error('UI extension script URL resolver must return a URL.');
+      }
+      const value = resolved.trim();
+      const isRootRelative = value.startsWith('/') && !value.startsWith('//');
+      const url = new URL(
+        value,
+        isRootRelative && typeof window !== 'undefined'
+          ? window.location.href
+          : undefined
+      );
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        (isRootRelative && url.origin !== window.location.origin)
+      ) {
+        throw new Error(
+          'UI extension script URL must be a same-origin path or an HTTP(S) URL without credentials.'
+        );
+      }
+      return { success: true, url: url.href };
+    }
+
     const baseUrl = getUiExtensionCdnBaseUrl(apiHost);
     const url = [
       baseUrl,

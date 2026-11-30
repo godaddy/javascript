@@ -202,7 +202,11 @@ export class DomBundleUiExtensionRuntime implements UiExtensionRuntime {
 
     this.metadata = getExtensionMetadata(extension);
 
-    const scriptUrlResult = getUiExtensionScriptUrl(extension, apiHost);
+    const scriptUrlResult = getUiExtensionScriptUrl(
+      extension,
+      apiHost,
+      input.resolveScriptUrl
+    );
     if (!scriptUrlResult.success) {
       onError(scriptUrlResult.error);
       return;

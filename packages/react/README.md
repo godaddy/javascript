@@ -1,5 +1,31 @@
 # Checkout Package
 
+## UI Extension Targets
+
+`Target` mounts DOM bundles registered for its target ID. Hosts can provide
+`apps` to use their own discovery results and disable network discovery. The
+component still uses the host's `GoDaddyProvider` and React Query provider.
+
+Pass `resolveScriptUrl(extension)` to override the bundle URL.
+
+#### Example local extension preview
+
+```tsx
+<Target
+  id='order.digital-downloads'
+  apps={localApps}
+  resolveScriptUrl={extension => `/api/extensions/${encodeURIComponent(extension.id)}.js`}
+  onExtensionError={handleExtensionError}
+/>
+```
+
+The host controls and validates this asset route. The resolver must return a
+root-relative same-origin path or an absolute HTTP(S) URL without credentials.
+Invalid return values and thrown errors are reported through `onExtensionError`
+with code `invalid_script_url`. Omitting the resolver preserves normal CDN URL
+construction. Changing only the callback identity does not remount an extension;
+change the extension or component key when loading a replacement bundle.
+
 ## Checkout Session
 
 ### Creating a Checkout Session

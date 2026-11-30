@@ -56,6 +56,68 @@ describe('getUiExtensionScriptUrl', () => {
       expect(result.error.extensionId).toBe('extension-1');
     }
   });
+
+  it('resolves a root-relative local bundle URL with extension metadata', () => {
+    const extension = createExtension();
+    const result = getUiExtensionScriptUrl(extension, undefined, current => {
+      expect(current).toBe(extension);
+      return '/api/ui-extensions/local.js?version=123';
+    });
+
+    expect(result).toEqual({
+      success: true,
+      url: `${window.location.origin}/api/ui-extensions/local.js?version=123`,
+    });
+  });
+
+  it('accepts an explicit HTTP bundle URL from the host resolver', () => {
+    expect(
+      getUiExtensionScriptUrl(
+        createExtension(),
+        undefined,
+        () => 'http://127.0.0.1:3000/extension.js'
+      )
+    ).toEqual({
+      success: true,
+      url: 'http://127.0.0.1:3000/extension.js',
+    });
+  });
+
+  it.each([
+    '',
+    ' ',
+    'extension.js',
+    '//other.example/extension.js',
+    '/\\other.example/extension.js',
+    'javascript:alert(1)',
+    'data:text/javascript,alert(1)',
+    'https://user:secret@example.com/extension.js',
+  ])('rejects invalid resolver URL %s', value => {
+    const result = getUiExtensionScriptUrl(
+      createExtension(),
+      undefined,
+      () => value
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'invalid_script_url',
+        extensionId: 'extension-1',
+        target: 'checkout.test-target',
+      },
+    });
+  });
+
+  it('reports a resolver exception as a structured URL error', () => {
+    const cause = new Error('Unavailable local bundle');
+    const result = getUiExtensionScriptUrl(createExtension(), undefined, () => {
+      throw cause;
+    });
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: 'invalid_script_url', cause },
+    });
+  });
 });
 
 describe('getUiExtensionCdnBaseUrl', () => {
