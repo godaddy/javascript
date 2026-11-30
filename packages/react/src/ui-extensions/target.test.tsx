@@ -148,11 +148,10 @@ describe('Target', () => {
     expect(output).not.toContain('Failed to load extensions');
   });
 
-  it('forwards a local bundle resolver and preserves a mounted extension across callback identities', async () => {
+  it('mounts an unreleased local bundle and preserves it across resolver callback changes', async () => {
     const extension: UiExtension = {
       id: 'extension-1',
       applicationId: 'app-1',
-      releaseId: 'release-1',
       type: 'embed',
       target: 'some.target',
     };
@@ -166,11 +165,13 @@ describe('Target', () => {
     ];
     const mount = vi.fn();
     const unmount = vi.fn();
+    const onExtensionError = vi.fn();
     const resolveScriptUrl = vi.fn(() => '/api/ui-extensions/preview.js');
     const view = render(
       <Target
         apps={apps}
         id='some.target'
+        onExtensionError={onExtensionError}
         resolveScriptUrl={resolveScriptUrl}
       />
     );
@@ -192,6 +193,7 @@ describe('Target', () => {
       <Target
         apps={apps}
         id='some.target'
+        onExtensionError={onExtensionError}
         resolveScriptUrl={() => '/api/ui-extensions/preview.js'}
       />
     );
@@ -201,6 +203,7 @@ describe('Target', () => {
     expect(unmount).not.toHaveBeenCalled();
     view.unmount();
     await waitFor(() => expect(unmount).toHaveBeenCalledOnce());
+    expect(onExtensionError).not.toHaveBeenCalled();
   });
 });
 

@@ -42,20 +42,24 @@ describe('getUiExtensionScriptUrl', () => {
     });
   });
 
-  it('returns structured error when required fields are missing', () => {
-    const result = getUiExtensionScriptUrl(
-      createExtension({ applicationId: null })
-    );
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.code).toBe('missing_required_field');
-      expect(result.error.message).toBe(
-        'UI extension requires target, applicationId, and releaseId to load.'
+  it.each(['applicationId', 'releaseId', 'target'])(
+    'returns a structured CDN error when %s is missing',
+    field => {
+      const result = getUiExtensionScriptUrl(
+        createExtension({ [field]: null })
       );
-      expect(result.error.extensionId).toBe('extension-1');
+
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: 'missing_required_field',
+          message:
+            'UI extension requires target, applicationId, and releaseId to load.',
+          extensionId: 'extension-1',
+        },
+      });
     }
-  });
+  );
 
   it('resolves a root-relative local bundle URL with extension metadata', () => {
     const extension = createExtension();

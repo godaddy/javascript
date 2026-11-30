@@ -28,24 +28,8 @@ export function getUiExtensionScriptUrl(
 ): BuildUiExtensionScriptUrlResult {
   const { applicationId, id, releaseId, target } = extension;
 
-  if (!target || !applicationId || !releaseId) {
-    return {
-      success: false,
-      error: {
-        code: 'missing_required_field',
-        message:
-          'UI extension requires target, applicationId, and releaseId to load.',
-        runtimeType: 'dom-bundle',
-        extensionId: id,
-        applicationId,
-        releaseId,
-        target,
-      },
-    };
-  }
-
   try {
-    if (resolveScriptUrl) {
+    if (resolveScriptUrl && target && applicationId) {
       const resolved = resolveScriptUrl(extension);
       if (typeof resolved !== 'string' || !resolved.trim()) {
         throw new Error('UI extension script URL resolver must return a URL.');
@@ -69,6 +53,23 @@ export function getUiExtensionScriptUrl(
         );
       }
       return { success: true, url: url.href };
+    }
+
+    if (!target || !applicationId || !releaseId) {
+      return {
+        success: false,
+        error: {
+          code: 'missing_required_field',
+          message: resolveScriptUrl
+            ? 'UI extension requires target and applicationId to load.'
+            : 'UI extension requires target, applicationId, and releaseId to load.',
+          runtimeType: 'dom-bundle',
+          extensionId: id,
+          applicationId,
+          releaseId,
+          target,
+        },
+      };
     }
 
     const baseUrl = getUiExtensionCdnBaseUrl(apiHost);

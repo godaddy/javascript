@@ -12,6 +12,7 @@ Pass `resolveScriptUrl(extension)` to override the bundle URL.
 
 ```tsx
 <Target
+  key={previewRevision}
   id='order.digital-downloads'
   apps={localApps}
   resolveScriptUrl={extension => `/api/extensions/${encodeURIComponent(extension.id)}.js`}
@@ -19,12 +20,16 @@ Pass `resolveScriptUrl(extension)` to override the bundle URL.
 />
 ```
 
-The host controls and validates this asset route. The resolver must return a
-root-relative same-origin path or an absolute HTTP(S) URL without credentials.
-Invalid return values and thrown errors are reported through `onExtensionError`
-with code `invalid_script_url`. Omitting the resolver preserves normal CDN URL
-construction. Changing only the callback identity does not remount an extension;
-change the extension or component key when loading a replacement bundle.
+Each preview record in `localApps` needs an `applicationId` and a matching
+`target`. A `releaseId` is optional when a resolver is provided. The host
+controls and validates the asset route. The resolver must return a root-relative
+same-origin path or an absolute HTTP(S) URL without credentials. Invalid return
+values and thrown errors are reported through `onExtensionError` with code
+`invalid_script_url`. Omitting the resolver preserves normal CDN URL
+construction.
+
+Increment `previewRevision` to change the React `key` and load a replacement
+bundle.
 
 ## Checkout Session
 
