@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactElement, type ReactNode, useId } from 'react';
 import { describeError } from './api';
 import { AddToCart, type AddToCartLabelState, isSoldOut, quantityProblem } from './cart';
+import type { AddToCartItemInput } from './cart-model';
 import { getAvailableInventoryQuantity, inSentence, type SKU } from './catalog-model';
 import { buttonClass, errorActionClass, errorNoticeClass, inputClass } from './class-names';
 import { useCommerce, useCommerceData, useMessage, useMoney } from './commerce-provider';
@@ -426,6 +427,9 @@ export function ProductDetailsQuantity({ className }: ProductDetailsPartProps): 
 }
 
 export interface ProductDetailsAddToCartProps extends ProductDetailsPartProps {
+  /** A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. */
+  details?: AddToCartItemInput['details'];
+  metafields?: AddToCartItemInput['metafields'];
   /** Replaces the button label. A function receives `busy` and `soldOut`; the button keeps its rules either way. */
   children?: PartLabel<AddToCartLabelState>;
 }
@@ -435,7 +439,12 @@ export interface ProductDetailsAddToCartProps extends ProductDetailsPartProps {
  * chosen it names the next one, such as "Select size", and pressing it marks the missing options and focuses the
  * first. While the selection is checked or unavailable it is disabled, and its accessible description says why.
  */
-export function ProductDetailsAddToCart({ className, children }: ProductDetailsAddToCartProps): ReactElement {
+export function ProductDetailsAddToCart({
+  className,
+  details,
+  metafields,
+  children,
+}: ProductDetailsAddToCartProps): ReactElement {
   const { selectedSku, name, quantity, status, price, attributes, selections, requestMissing } =
     useProductDetailsInternal('ProductDetailsAddToCart');
   const { config } = useCommerce();
@@ -457,6 +466,8 @@ export function ProductDetailsAddToCart({ className, children }: ProductDetailsA
           sku={selectedSku}
           name={name}
           quantity={quantity}
+          details={details}
+          metafields={metafields}
           className={buttonClass}
           block
           label={total && text('addToCartWithPrice', { price: total })}
