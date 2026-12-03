@@ -166,12 +166,18 @@ export function StripeExpressCheckoutForm() {
   // Get sorted shipping methods for an address
   const getSortedShippingMethods = useCallback(
     async (address: StripePartialAddress) => {
+      const couponCode = appliedCouponCodeRef.current;
       const shippingMethodsData = await getShippingMethodsByAddress.mutateAsync(
         {
-          countryCode: address.country || 'US',
-          postalCode: address.postal_code || '',
-          adminArea2: address.city || '',
-          adminArea1: address.state || '',
+          destination: {
+            countryCode: address.country || 'US',
+            postalCode: address.postal_code || '',
+            adminArea2: address.city || '',
+            adminArea1: address.state || '',
+          },
+          // Rates use the subtotal after the wallet coupon's product discount, as
+          // standard checkout's rates use the order's saved coupon.
+          discountCodes: couponCode ? [couponCode] : null,
         }
       );
 

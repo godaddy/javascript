@@ -654,13 +654,13 @@ export const DraftOrderTaxesQuery = graphql(`
 `);
 
 export const DraftOrderShippingRatesQuery = graphql(`
-    query ShippingRates($destination: DestinationAddressInput) {
+    query ShippingRates($destination: DestinationAddressInput, $discountCodes: [String!]) {
         checkoutSession {
             id
             storeId
             draftOrder {
                 id
-                calculatedShippingRates(destination: $destination) {
+                calculatedShippingRates(destination: $destination, discountCodes: $discountCodes) {
                     rates {
                         carrierCode
                         cost {

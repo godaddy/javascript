@@ -134,6 +134,31 @@ describe('StripeExpressCheckoutForm coupon sync', () => {
     );
   });
 
+  it('rates shipping with the applied coupon when the address changes', async () => {
+    render(<StripeExpressCheckoutForm />);
+    await waitFor(() => expect(mocks.getPriceAdjustments).toHaveBeenCalled());
+
+    await act(async () => {
+      await mocks.elementProps.onShippingAddressChange({
+        address: {
+          city: 'Phoenix',
+          state: 'AZ',
+          postal_code: '85001',
+          country: 'US',
+        },
+        resolve: vi.fn(),
+        reject: vi.fn(),
+      });
+    });
+
+    expect(mocks.getShippingMethods.mock.calls[0][0]).toMatchObject({
+      destination: { countryCode: 'US', postalCode: '85001' },
+      discountCodes: [
+        mocks.getPriceAdjustments.mock.calls[0][0].discountCodes[0],
+      ],
+    });
+  });
+
   it('does not refetch or reselect shipping when the coupon changes while the sheet is open', async () => {
     const { rerender } = render(<StripeExpressCheckoutForm />);
     await waitFor(() => expect(mocks.getPriceAdjustments).toHaveBeenCalled());

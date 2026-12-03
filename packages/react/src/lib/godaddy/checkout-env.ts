@@ -1364,8 +1364,11 @@ const introspection = {
           {
             "name": "calculationLine",
             "type": {
-              "kind": "OBJECT",
-              "name": "CalculationLineOutput"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "OBJECT",
+                "name": "CalculationLineOutput"
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -1462,8 +1465,11 @@ const introspection = {
           {
             "name": "id",
             "type": {
-              "kind": "SCALAR",
-              "name": "String"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String"
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -1471,8 +1477,11 @@ const introspection = {
           {
             "name": "type",
             "type": {
-              "kind": "SCALAR",
-              "name": "String"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String"
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -5401,6 +5410,19 @@ const introspection = {
                 "type": {
                   "kind": "INPUT_OBJECT",
                   "name": "DestinationAddressInput"
+                }
+              },
+              {
+                "name": "discountCodes",
+                "type": {
+                  "kind": "LIST",
+                  "ofType": {
+                    "kind": "NON_NULL",
+                    "ofType": {
+                      "kind": "SCALAR",
+                      "name": "String"
+                    }
+                  }
                 }
               }
             ],

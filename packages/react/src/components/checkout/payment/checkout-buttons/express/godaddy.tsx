@@ -134,13 +134,28 @@ export function ExpressCheckoutButton() {
   );
 
   const getSortedShippingMethods = useCallback(
-    async ({ shippingAddress: address }: { shippingAddress: Address }) => {
+    async ({
+      shippingAddress: address,
+      discountCodes,
+    }: {
+      shippingAddress: Address;
+      // Defaults to the coupon the wallet currently applies.
+      discountCodes?: string[] | null;
+    }) => {
+      const couponCode = appliedCouponCodeRef.current;
+      const appliedCodes = couponCode ? [couponCode] : null;
       const shippingMethodsData = await getShippingMethodsByAddress.mutateAsync(
         {
-          countryCode: address.countryCode || 'US',
-          postalCode: address.postalCode || '',
-          adminArea2: address.locality || '',
-          adminArea1: address.administrativeArea || '',
+          destination: {
+            countryCode: address.countryCode || 'US',
+            postalCode: address.postalCode || '',
+            adminArea2: address.locality || '',
+            adminArea1: address.administrativeArea || '',
+          },
+          // Rates use the subtotal after the wallet coupon's product discount, as
+          // standard checkout's rates use the order's saved coupon.
+          discountCodes:
+            discountCodes !== undefined ? discountCodes : appliedCodes,
         }
       );
 
@@ -546,6 +561,37 @@ export function ExpressCheckoutButton() {
       // Start with the base line items
       const baseLineItems = [...poyntExpressRequest.lineItems];
 
+      // A coupon changes the product discount shipping is rated on, as it does in
+      // standard checkout, so re-rate the wallet's address with the new code and
+      // keep the selected method (or the cheapest) at its new cost.
+      let shippingAmount = godaddyTotals.shipping.value;
+      let refreshedShippingMethods: WalletRequestUpdate['shippingMethods'];
+      if (shippingAddress) {
+        try {
+          const methods = await getSortedShippingMethods({
+            shippingAddress,
+            discountCodes: couponCode ? [couponCode] : null,
+          });
+          const selected =
+            methods.find(method => method.label === shippingMethod) ??
+            methods[0];
+          shippingAmount = selected?.amount ?? 0;
+          setShippingMethod(selected?.label || null);
+          setGoDaddyTotals(value => ({
+            ...value,
+            shipping: { currencyCode, value: shippingAmount },
+          }));
+          refreshedShippingMethods = methods.map(method => ({
+            id: method.id || '',
+            label: method.label,
+            detail: method.detail,
+            amount: method.displayAmount,
+          }));
+        } catch {
+          // Keep the current rates; confirm re-checks the selected one.
+        }
+      }
+
       if (!couponCode) {
         // User removed the coupon code - clear refs
         appliedCouponCodeRef.current = null;
@@ -560,7 +606,7 @@ export function ExpressCheckoutButton() {
           try {
             const recalculatedTaxes = await calculateGodaddyExpressTaxes({
               address: shippingAddress,
-              shippingAmount: godaddyTotals.shipping.value,
+              shippingAmount: shippingAmount,
               discountAdjustments: {},
             });
 
@@ -589,11 +635,11 @@ export function ExpressCheckoutButton() {
         // Add shipping and taxes if they exist
         const finalLineItems = [...baseLineItems];
 
-        if (godaddyTotals.shipping.value > 0) {
+        if (shippingAmount > 0) {
           finalLineItems.push({
             label: 'Shipping',
             amount: formatCurrency({
-              amount: godaddyTotals.shipping.value,
+              amount: shippingAmount,
               currencyCode,
               inputInMinorUnits: true,
               returnRaw: true,
@@ -615,9 +661,7 @@ export function ExpressCheckoutButton() {
 
         // Calculate the total in minor units then format with proper currency precision
         const totalInMinorUnits =
-          (totals?.subTotal?.value || 0) +
-          godaddyTotals.shipping.value +
-          updatedTaxValue;
+          (totals?.subTotal?.value || 0) + shippingAmount + updatedTaxValue;
 
         const totalAmount = formatCurrency({
           amount: totalInMinorUnits,
@@ -645,7 +689,7 @@ export function ExpressCheckoutButton() {
           let shippingLines: ReturnType<typeof convertAddressToShippingLines>;
           if (shippingAddress && shippingMethod) {
             const selectedMethodInfo = {
-              amount: godaddyTotals.shipping.value,
+              amount: shippingAmount,
               name: shippingMethod,
             };
             shippingLines = convertAddressToShippingLines(
@@ -696,7 +740,7 @@ export function ExpressCheckoutButton() {
               try {
                 const recalculatedTaxes = await calculateGodaddyExpressTaxes({
                   address: shippingAddress,
-                  shippingAmount: godaddyTotals.shipping.value,
+                  shippingAmount: shippingAmount,
                   discountAdjustments: adjustments,
                 });
 
@@ -725,11 +769,11 @@ export function ExpressCheckoutButton() {
             // Build line items with shipping, recalculated taxes, and the new discount
             const finalLineItems = [...baseLineItems];
 
-            if (godaddyTotals.shipping.value > 0) {
+            if (shippingAmount > 0) {
               finalLineItems.push({
                 label: t.totals.shipping,
                 amount: formatCurrency({
-                  amount: godaddyTotals.shipping.value,
+                  amount: shippingAmount,
                   currencyCode,
                   inputInMinorUnits: true,
                   returnRaw: true,
@@ -763,7 +807,7 @@ export function ExpressCheckoutButton() {
             // Calculate the total in minor units then format with proper currency precision
             const totalInMinorUnits =
               (totals?.subTotal?.value || 0) +
-              godaddyTotals.shipping.value +
+              shippingAmount +
               updatedTaxValue -
               adjustmentValue;
 
@@ -836,7 +880,11 @@ export function ExpressCheckoutButton() {
 
       // Update the wallet with the new order information
       // console.log("[poynt collect] Updating order with", { updatedOrder });
-      e.updateWith(updatedOrder);
+      e.updateWith(
+        refreshedShippingMethods && !updatedOrder.error
+          ? { ...updatedOrder, shippingMethods: refreshedShippingMethods }
+          : updatedOrder
+      );
     });
 
     collect.current.on('payment_authorized', async event => {

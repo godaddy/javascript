@@ -8,7 +8,6 @@ import type {
   CalculatedAdjustments,
   DraftOrderPriceAdjustmentsQueryInput,
 } from '@/types';
-import { toCalculatedAdjustments } from './to-calculated-adjustments';
 
 type Vars = {
   discountCodes: DraftOrderPriceAdjustmentsQueryInput['discountCodes'];
@@ -36,9 +35,7 @@ export function useGetPriceAdjustments() {
             apiHost
           );
 
-      return toCalculatedAdjustments(
-        data.checkoutSession?.draftOrder?.calculatedAdjustments
-      );
+      return data.checkoutSession?.draftOrder?.calculatedAdjustments;
     },
   });
 }

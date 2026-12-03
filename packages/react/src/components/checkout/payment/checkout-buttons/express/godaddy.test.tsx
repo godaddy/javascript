@@ -214,7 +214,7 @@ describe('ExpressCheckoutButton coupon sync', () => {
     );
   });
 
-  it('keeps the wallet shipping methods when a coupon changes', async () => {
+  it('re-rates shipping with the new coupon when it changes in the wallet', async () => {
     render(<ExpressCheckoutButton />);
     await waitFor(() =>
       expect(mocks.handlers.shipping_address_change).toBeDefined()
@@ -229,14 +229,42 @@ describe('ExpressCheckoutButton coupon sync', () => {
     });
     expect(mocks.getShippingMethods).toHaveBeenCalledTimes(1);
 
+    // The coupon lowers the order's subtotal, so the
+    // discounted subtotal now rates the method at 1500.
+    mocks.getShippingMethods.mockResolvedValueOnce([rate('standard', 1500)]);
     const updateWith = vi.fn();
     await act(async () => {
       await mocks.handlers.coupon_code_change({ couponCode: '', updateWith });
     });
 
-    expect(mocks.getShippingMethods).toHaveBeenCalledTimes(1);
+    expect(mocks.getShippingMethods).toHaveBeenCalledTimes(2);
+    expect(mocks.getShippingMethods.mock.calls[1][0]).toMatchObject({
+      destination: { countryCode: 'US', postalCode: '85001' },
+      discountCodes: null,
+    });
     expect(updateWith).toHaveBeenCalledTimes(1);
-    expect(updateWith.mock.calls[0][0]).not.toHaveProperty('shippingMethods');
+    expect(updateWith.mock.calls[0][0].shippingMethods).toEqual([
+      expect.objectContaining({ label: 'standard', amount: '15.00' }),
+    ]);
+  });
+
+  it('rates shipping with the applied coupon when the address changes', async () => {
+    render(<ExpressCheckoutButton />);
+    await waitFor(() =>
+      expect(mocks.handlers.shipping_address_change).toBeDefined()
+    );
+
+    mocks.getShippingMethods.mockResolvedValueOnce([rate('standard', 1000)]);
+    await act(async () => {
+      await mocks.handlers.shipping_address_change({
+        shippingAddress: { countryCode: 'US', postalCode: '85001' },
+        updateWith: vi.fn(),
+      });
+    });
+
+    expect(mocks.getShippingMethods.mock.calls[0][0]).toMatchObject({
+      discountCodes: ['BIG'],
+    });
   });
 
   async function openWallet(source: 'apple_pay' | 'google_pay') {
