@@ -147,6 +147,7 @@ export {
   type ProductDetailsOptionProps,
   ProductDetailsOptions,
   ProductDetailsPurchase,
+  type ProductDetailsPurchaseProps,
   ProductDetailsPurchaseStatus,
   ProductDetailsQuantity,
 } from './product-purchase';
