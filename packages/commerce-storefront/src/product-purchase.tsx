@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactElement, type ReactNode, useId } from 'react';
 import { describeError } from './api';
 import { AddToCart, type AddToCartLabelState, isSoldOut, quantityProblem } from './cart';
+import type { AddToCartItemInput } from './cart-model';
 import { getAvailableInventoryQuantity, inSentence, type SKU } from './catalog-model';
 import { buttonClass, errorActionClass, errorNoticeClass, inputClass } from './class-names';
 import { useCommerce, useCommerceData, useMessage, useMoney } from './commerce-provider';
@@ -25,8 +26,22 @@ const disabledReasons: Record<Exclude<ProductDetailsStatus, 'ready'>, Storefront
 /** Above this many values, buttons wrap into a wall, so the option is a select. */
 const maxChoiceButtons: number = 8;
 
+export interface ProductDetailsPurchaseProps extends ProductDetailsPartProps {
+  /**
+   * A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. These are fixed
+   * values applied to whichever SKU the shopper has selected; if a customization belongs only to some variants, keep
+   * it in sync with the selection yourself, such as from `useProductDetails`'s `selectedSku`.
+   */
+  details?: AddToCartItemInput['details'];
+  metafields?: AddToCartItemInput['metafields'];
+}
+
 /** The packaged purchase area: options, status, quantity, add to cart, and availability. */
-export function ProductDetailsPurchase({ className }: ProductDetailsPartProps): ReactElement {
+export function ProductDetailsPurchase({
+  className,
+  details,
+  metafields,
+}: ProductDetailsPurchaseProps): ReactElement {
   const { attributes, skuOptions } = useProductDetailsInternal('ProductDetailsPurchase');
   // The status message describes the selection. Its -16px margin collapses with the 24px above to 8px.
   const belowOptions: string | undefined = attributes.length || skuOptions.length ? '-mt-4' : undefined;
@@ -37,7 +52,7 @@ export function ProductDetailsPurchase({ className }: ProductDetailsPartProps): 
       <ProductDetailsPurchaseStatus className={belowOptions} />
       <div className='flex items-start gap-3'>
         <ProductDetailsQuantity />
-        <ProductDetailsAddToCart className='min-w-0 flex-1' />
+        <ProductDetailsAddToCart className='min-w-0 flex-1' details={details} metafields={metafields} />
       </div>
       <ProductDetailsAvailability className='-mt-3' />
     </div>
@@ -426,6 +441,13 @@ export function ProductDetailsQuantity({ className }: ProductDetailsPartProps): 
 }
 
 export interface ProductDetailsAddToCartProps extends ProductDetailsPartProps {
+  /**
+   * A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. These are fixed
+   * values applied to whichever SKU the shopper has selected; if a customization belongs only to some variants, keep
+   * it in sync with the selection yourself, such as from `useProductDetails`'s `selectedSku`.
+   */
+  details?: AddToCartItemInput['details'];
+  metafields?: AddToCartItemInput['metafields'];
   /** Replaces the button label. A function receives `busy` and `soldOut`; the button keeps its rules either way. */
   children?: PartLabel<AddToCartLabelState>;
 }
@@ -435,7 +457,12 @@ export interface ProductDetailsAddToCartProps extends ProductDetailsPartProps {
  * chosen it names the next one, such as "Select size", and pressing it marks the missing options and focuses the
  * first. While the selection is checked or unavailable it is disabled, and its accessible description says why.
  */
-export function ProductDetailsAddToCart({ className, children }: ProductDetailsAddToCartProps): ReactElement {
+export function ProductDetailsAddToCart({
+  className,
+  details,
+  metafields,
+  children,
+}: ProductDetailsAddToCartProps): ReactElement {
   const { selectedSku, name, quantity, status, price, attributes, selections, requestMissing } =
     useProductDetailsInternal('ProductDetailsAddToCart');
   const { config } = useCommerce();
@@ -457,6 +484,8 @@ export function ProductDetailsAddToCart({ className, children }: ProductDetailsA
           sku={selectedSku}
           name={name}
           quantity={quantity}
+          details={details}
+          metafields={metafields}
           className={buttonClass}
           block
           label={total && text('addToCartWithPrice', { price: total })}
