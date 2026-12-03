@@ -26,8 +26,18 @@ const disabledReasons: Record<Exclude<ProductDetailsStatus, 'ready'>, Storefront
 /** Above this many values, buttons wrap into a wall, so the option is a select. */
 const maxChoiceButtons: number = 8;
 
+export interface ProductDetailsPurchaseProps extends ProductDetailsPartProps {
+  /** A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. */
+  details?: AddToCartItemInput['details'];
+  metafields?: AddToCartItemInput['metafields'];
+}
+
 /** The packaged purchase area: options, status, quantity, add to cart, and availability. */
-export function ProductDetailsPurchase({ className }: ProductDetailsPartProps): ReactElement {
+export function ProductDetailsPurchase({
+  className,
+  details,
+  metafields,
+}: ProductDetailsPurchaseProps): ReactElement {
   const { attributes, skuOptions } = useProductDetailsInternal('ProductDetailsPurchase');
   // The status message describes the selection. Its -16px margin collapses with the 24px above to 8px.
   const belowOptions: string | undefined = attributes.length || skuOptions.length ? '-mt-4' : undefined;
@@ -38,7 +48,7 @@ export function ProductDetailsPurchase({ className }: ProductDetailsPartProps): 
       <ProductDetailsPurchaseStatus className={belowOptions} />
       <div className='flex items-start gap-3'>
         <ProductDetailsQuantity />
-        <ProductDetailsAddToCart className='min-w-0 flex-1' />
+        <ProductDetailsAddToCart className='min-w-0 flex-1' details={details} metafields={metafields} />
       </div>
       <ProductDetailsAvailability className='-mt-3' />
     </div>

@@ -264,6 +264,40 @@ describe('composable product details', () => {
     });
   });
 
+  it('forwards details and metafields from ProductDetailsPurchase to the cart POST body', async () => {
+    const api = mockApi(poster);
+    mount(
+      <ProductDetailsRoot>
+        <ProductDetailsPurchase
+          details={{
+            productAssetUrl: 'https://cdn.test/design.png',
+            selectedAddons: [{ optionId: 'opt-1', values: [{ inputValue: 'Custom design 123' }] }],
+          }}
+          metafields={[{ key: 'designId', value: 'design-123' }]}
+        />
+      </ProductDetailsRoot>,
+      '/products/poster',
+    );
+    await userEvent.click(await screen.findByRole('radio', { name: 'small' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Add to cart/ }));
+    await waitFor(() => expect(api.mock.calls.some((call) => call[1]?.method === 'POST')).toBe(true));
+    const post = api.mock.calls.find((call) => call[1]?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      lineItems: [
+        {
+          skuId: 'poster-small',
+          name: 'Poster',
+          quantity: 1,
+          details: {
+            productAssetUrl: 'https://cdn.test/design.png',
+            selectedAddons: [{ optionId: 'opt-1', values: [{ inputValue: 'Custom design 123' }] }],
+          },
+          metafields: [{ key: 'designId', value: 'design-123' }],
+        },
+      ],
+    });
+  });
+
   it('warns when a layout leaves out an option the product needs', async () => {
     mockApi();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

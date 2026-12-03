@@ -167,13 +167,7 @@ export function AddToCart({
     if (disabled || pending || !sku.id) return;
     setAdding(true);
     try {
-      await addItem({
-        skuId: sku.id,
-        name,
-        quantity,
-        ...(details ? { details } : {}),
-        ...(metafields ? { metafields } : {}),
-      });
+      await addItem({ skuId: sku.id, name, quantity, details, metafields });
     } finally {
       setAdding(false);
     }
