@@ -155,7 +155,9 @@ export function StripeExpressCheckoutForm() {
             },
           },
         ],
-        discountAdjustments: discountAdjustments || undefined,
+        // No coupon is an empty override, so the order's saved discounts aren't taxed:
+        // confirm removes them for a wallet with no coupon.
+        discountAdjustments: discountAdjustments || {},
       };
 
       return await getTaxes.mutateAsync(taxesRequest);
@@ -177,7 +179,7 @@ export function StripeExpressCheckoutForm() {
           },
           // Rates use the subtotal after the wallet coupon's product discount, as
           // standard checkout's rates use the order's saved coupon.
-          discountCodes: couponCode ? [couponCode] : null,
+          discountCodes: couponCode ? [couponCode] : [],
         }
       );
 
@@ -526,9 +528,10 @@ export function StripeExpressCheckoutForm() {
           event,
           calculatedTaxes,
           calculatedAdjustments: calculatedAdjustmentsRef.current,
-          discountCodes: appliedCouponCodeRef.current
-            ? [appliedCouponCodeRef.current]
-            : null,
+          discountCodes:
+            calculatedAdjustmentsRef.current && appliedCouponCodeRef.current
+              ? [appliedCouponCodeRef.current]
+              : [],
           shippingTotal: selectedShippingRate
             ? {
                 currencyCode,

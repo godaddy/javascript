@@ -125,7 +125,9 @@ export function ExpressCheckoutButton() {
             },
           },
         ],
-        discountAdjustments: discountAdjustments || undefined,
+        // No coupon is an empty override, so the order's saved discounts aren't taxed:
+        // confirm removes them for a wallet with no coupon.
+        discountAdjustments: discountAdjustments || {},
       };
 
       return await getTaxes.mutateAsync(taxesRequest);
@@ -143,7 +145,8 @@ export function ExpressCheckoutButton() {
       discountCodes?: string[] | null;
     }) => {
       const couponCode = appliedCouponCodeRef.current;
-      const appliedCodes = couponCode ? [couponCode] : null;
+      // No coupon is an empty list: rate the full subtotal, as confirm will charge it.
+      const appliedCodes = couponCode ? [couponCode] : [];
       const shippingMethodsData = await getShippingMethodsByAddress.mutateAsync(
         {
           destination: {
@@ -570,7 +573,7 @@ export function ExpressCheckoutButton() {
         try {
           const methods = await getSortedShippingMethods({
             shippingAddress,
-            discountCodes: couponCode ? [couponCode] : null,
+            discountCodes: couponCode ? [couponCode] : [],
           });
           const selected =
             methods.find(method => method.label === shippingMethod) ??
@@ -915,9 +918,10 @@ export function ExpressCheckoutButton() {
             ? { calculatedAdjustments: currentAdjustments }
             : {}),
           // Confirm re-prices discounts from these codes rather than the amounts.
-          ...(currentAdjustments && currentCouponCode
-            ? { discountCodes: [currentCouponCode] }
-            : {}),
+          // An empty list tells checkout the wallet applied no coupon, so it removes
+          // any coupon saved on the order before charging.
+          discountCodes:
+            currentAdjustments && currentCouponCode ? [currentCouponCode] : [],
           ...(event?.billingAddress
             ? {
                 billing: {

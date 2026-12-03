@@ -134,6 +134,33 @@ describe('StripeExpressCheckoutForm coupon sync', () => {
     );
   });
 
+  it('rates the full subtotal when the wallet has no coupon', async () => {
+    mocks.draftOrder = {
+      ...draftOrder(),
+      discounts: [],
+      lineItems: [{ id: 'line-1', discounts: [] }],
+    };
+    render(<StripeExpressCheckoutForm />);
+    await waitFor(() =>
+      expect(mocks.elementProps.onShippingAddressChange).toBeDefined()
+    );
+
+    await act(async () => {
+      await mocks.elementProps.onShippingAddressChange({
+        address: {
+          city: 'Phoenix',
+          state: 'AZ',
+          postal_code: '85001',
+          country: 'US',
+        },
+        resolve: vi.fn(),
+        reject: vi.fn(),
+      });
+    });
+
+    expect(mocks.getShippingMethods.mock.calls[0][0].discountCodes).toEqual([]);
+  });
+
   it('rates shipping with the applied coupon when the address changes', async () => {
     render(<StripeExpressCheckoutForm />);
     await waitFor(() => expect(mocks.getPriceAdjustments).toHaveBeenCalled());

@@ -405,9 +405,16 @@ export function useStripeCheckout({ mode }: UseStripeCheckoutOptions) {
                 ...(expressData?.calculatedAdjustments
                   ? { calculatedAdjustments: expressData.calculatedAdjustments }
                   : {}),
-                ...(expressData?.calculatedAdjustments &&
-                expressData.discountCodes?.length
-                  ? { discountCodes: expressData.discountCodes }
+                // Codes the wallet priced, or an empty list when it applied no coupon so
+                // checkout removes any coupon saved on the order.
+                ...(expressData?.discountCodes
+                  ? {
+                      discountCodes:
+                        expressData.calculatedAdjustments &&
+                        expressData.discountCodes.length > 0
+                          ? expressData.discountCodes
+                          : [],
+                    }
                   : {}),
                 // Include billing address if available
                 ...(billing ? { billing } : {}),

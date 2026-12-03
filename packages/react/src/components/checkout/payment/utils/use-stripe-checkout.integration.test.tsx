@@ -989,7 +989,7 @@ describe('Stripe express verification', () => {
     else expect(input).not.toHaveProperty('discountCodes');
   });
 
-  it('does not send codes without the adjustments they priced', async () => {
+  it('sends an empty code list without the adjustments they priced', async () => {
     const { result } = renderHook(
       () => useStripeCheckout({ mode: 'express' }),
       { wrapper: Wrapper }
@@ -1002,9 +1002,7 @@ describe('Stripe express verification', () => {
       });
     });
 
-    expect(mocks.confirmExpress.mock.calls[0]?.[0]).not.toHaveProperty(
-      'discountCodes'
-    );
+    expect(mocks.confirmExpress.mock.calls[0]?.[0].discountCodes).toEqual([]);
   });
 
   it('ignores secondary submissions throughout the challenge and final confirmation', async () => {

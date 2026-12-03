@@ -240,12 +240,34 @@ describe('ExpressCheckoutButton coupon sync', () => {
     expect(mocks.getShippingMethods).toHaveBeenCalledTimes(2);
     expect(mocks.getShippingMethods.mock.calls[1][0]).toMatchObject({
       destination: { countryCode: 'US', postalCode: '85001' },
-      discountCodes: null,
+      discountCodes: [],
     });
     expect(updateWith).toHaveBeenCalledTimes(1);
     expect(updateWith.mock.calls[0][0].shippingMethods).toEqual([
       expect.objectContaining({ label: 'standard', amount: '15.00' }),
     ]);
+  });
+
+  it('rates the full subtotal when the wallet has no coupon', async () => {
+    mocks.draftOrder = {
+      ...draftOrder(),
+      discounts: [],
+      lineItems: [{ id: 'line-1', discounts: [] }],
+    };
+    render(<ExpressCheckoutButton />);
+    await waitFor(() =>
+      expect(mocks.handlers.shipping_address_change).toBeDefined()
+    );
+
+    mocks.getShippingMethods.mockResolvedValueOnce([rate('standard', 1000)]);
+    await act(async () => {
+      await mocks.handlers.shipping_address_change({
+        shippingAddress: { countryCode: 'US', postalCode: '85001' },
+        updateWith: vi.fn(),
+      });
+    });
+
+    expect(mocks.getShippingMethods.mock.calls[0][0].discountCodes).toEqual([]);
   });
 
   it('rates shipping with the applied coupon when the address changes', async () => {
@@ -392,7 +414,7 @@ describe('ExpressCheckoutButton confirm', () => {
     });
   });
 
-  it('sends no discount codes without a coupon', async () => {
+  it('tells checkout the wallet applied no coupon', async () => {
     mocks.draftOrder = {
       ...draftOrder(),
       discounts: [],
@@ -403,7 +425,7 @@ describe('ExpressCheckoutButton confirm', () => {
 
     const input = await authorize();
 
-    expect(input).not.toHaveProperty('discountCodes');
+    expect(input.discountCodes).toEqual([]);
     expect(input).not.toHaveProperty('calculatedAdjustments');
   });
 });
