@@ -1318,8 +1318,11 @@ const introspection = {
           {
             "name": "calculationLine",
             "type": {
-              "kind": "INPUT_OBJECT",
-              "name": "CalculationLineInput"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "INPUT_OBJECT",
+                "name": "CalculationLineInput"
+              }
             }
           },
           {
@@ -1361,8 +1364,11 @@ const introspection = {
           {
             "name": "calculationLine",
             "type": {
-              "kind": "OBJECT",
-              "name": "CalculationLineOutput"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "OBJECT",
+                "name": "CalculationLineOutput"
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -1442,8 +1448,11 @@ const introspection = {
           {
             "name": "type",
             "type": {
-              "kind": "SCALAR",
-              "name": "String"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String"
+              }
             }
           }
         ],
@@ -1456,8 +1465,11 @@ const introspection = {
           {
             "name": "id",
             "type": {
-              "kind": "SCALAR",
-              "name": "String"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String"
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -1465,8 +1477,11 @@ const introspection = {
           {
             "name": "type",
             "type": {
-              "kind": "SCALAR",
-              "name": "String"
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String"
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -2046,6 +2061,21 @@ const introspection = {
             "type": {
               "kind": "OBJECT",
               "name": "CheckoutSessionPaymentMethods"
+            },
+            "args": [],
+            "isDeprecated": false
+          },
+          {
+            "name": "paymentTargets",
+            "type": {
+              "kind": "LIST",
+              "ofType": {
+                "kind": "NON_NULL",
+                "ofType": {
+                  "kind": "OBJECT",
+                  "name": "PaymentTarget"
+                }
+              }
             },
             "args": [],
             "isDeprecated": false
@@ -5381,6 +5411,19 @@ const introspection = {
                   "kind": "INPUT_OBJECT",
                   "name": "DestinationAddressInput"
                 }
+              },
+              {
+                "name": "discountCodes",
+                "type": {
+                  "kind": "LIST",
+                  "ofType": {
+                    "kind": "NON_NULL",
+                    "ofType": {
+                      "kind": "SCALAR",
+                      "name": "String"
+                    }
+                  }
+                }
               }
             ],
             "isDeprecated": false
@@ -8251,6 +8294,19 @@ const introspection = {
             }
           },
           {
+            "name": "discountCodes",
+            "type": {
+              "kind": "LIST",
+              "ofType": {
+                "kind": "NON_NULL",
+                "ofType": {
+                  "kind": "SCALAR",
+                  "name": "String"
+                }
+              }
+            }
+          },
+          {
             "name": "expectedFeeTotal",
             "type": {
               "kind": "SCALAR",
@@ -9658,6 +9714,59 @@ const introspection = {
           }
         ],
         "interfaces": []
+      },
+      {
+        "kind": "OBJECT",
+        "name": "PaymentTarget",
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "ID"
+              }
+            },
+            "args": [],
+            "isDeprecated": false
+          },
+          {
+            "name": "name",
+            "type": {
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "SCALAR",
+                "name": "String"
+              }
+            },
+            "args": [],
+            "isDeprecated": false
+          },
+          {
+            "name": "type",
+            "type": {
+              "kind": "NON_NULL",
+              "ofType": {
+                "kind": "ENUM",
+                "name": "PaymentTargetType"
+              }
+            },
+            "args": [],
+            "isDeprecated": false
+          }
+        ],
+        "interfaces": []
+      },
+      {
+        "kind": "ENUM",
+        "name": "PaymentTargetType",
+        "enumValues": [
+          {
+            "name": "TERMINAL",
+            "isDeprecated": false
+          }
+        ]
       },
       {
         "kind": "ENUM",

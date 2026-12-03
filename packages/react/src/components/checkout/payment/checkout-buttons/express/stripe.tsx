@@ -155,7 +155,9 @@ export function StripeExpressCheckoutForm() {
             },
           },
         ],
-        discountAdjustments: discountAdjustments || undefined,
+        // No coupon is an empty override, so the order's saved discounts aren't taxed:
+        // confirm removes them for a wallet with no coupon.
+        discountAdjustments: discountAdjustments || {},
       };
 
       return await getTaxes.mutateAsync(taxesRequest);
@@ -166,12 +168,18 @@ export function StripeExpressCheckoutForm() {
   // Get sorted shipping methods for an address
   const getSortedShippingMethods = useCallback(
     async (address: StripePartialAddress) => {
+      const couponCode = appliedCouponCodeRef.current;
       const shippingMethodsData = await getShippingMethodsByAddress.mutateAsync(
         {
-          countryCode: address.country || 'US',
-          postalCode: address.postal_code || '',
-          adminArea2: address.city || '',
-          adminArea1: address.state || '',
+          destination: {
+            countryCode: address.country || 'US',
+            postalCode: address.postal_code || '',
+            adminArea2: address.city || '',
+            adminArea1: address.state || '',
+          },
+          // Rates use the subtotal after the wallet coupon's product discount, as
+          // standard checkout's rates use the order's saved coupon.
+          discountCodes: couponCode ? [couponCode] : [],
         }
       );
 
@@ -520,6 +528,10 @@ export function StripeExpressCheckoutForm() {
           event,
           calculatedTaxes,
           calculatedAdjustments: calculatedAdjustmentsRef.current,
+          discountCodes:
+            calculatedAdjustmentsRef.current && appliedCouponCodeRef.current
+              ? [appliedCouponCodeRef.current]
+              : [],
           shippingTotal: selectedShippingRate
             ? {
                 currencyCode,

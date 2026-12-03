@@ -383,6 +383,9 @@ export const itIt = {
       'Prova un altro importo della mancia o scegli Nessuna Mancia',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Le mance non sono supportate per i pagamenti offline',
+    DISCOUNT_MISMATCH:
+      "Gli sconti sono cambiati. Controlla l'ordine e riprova.",
+    TAX_MISMATCH: "Le imposte sono cambiate. Controlla l'ordine e riprova.",
   },
   storefront: {
     product: 'Prodotto',

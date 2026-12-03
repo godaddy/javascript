@@ -364,6 +364,9 @@ export const ptBr = {
     TIP_CHARGE_FAILED: 'Tente outro valor de gorjeta ou escolha Sem Gorjeta',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Gorjetas não são aceitas em pagamentos offline',
+    DISCOUNT_MISMATCH:
+      'Os descontos mudaram. Revise seu pedido e tente novamente.',
+    TAX_MISMATCH: 'Os impostos mudaram. Revise seu pedido e tente novamente.',
   },
   storefront: {
     product: 'Produto',

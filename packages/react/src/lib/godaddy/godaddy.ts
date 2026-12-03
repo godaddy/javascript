@@ -924,12 +924,14 @@ export function authorizeCheckoutSession(
 export function getDraftOrderShippingMethods(
   session: CheckoutSession | undefined | null,
   destination?: GetCheckoutSessionShippingRatesInput['destination'],
-  apiHost?: string
+  apiHost?: string,
+  discountCodes?: string[] | null
 ): Promise<ResultOf<typeof DraftOrderShippingRatesQuery>>;
 export function getDraftOrderShippingMethods(
   auth: { accessToken: string | undefined },
   destination?: GetCheckoutSessionShippingRatesInput['destination'],
-  apiHost?: string
+  apiHost?: string,
+  discountCodes?: string[] | null
 ): Promise<ResultOf<typeof DraftOrderShippingRatesQuery>>;
 export function getDraftOrderShippingMethods(
   sessionOrAuth:
@@ -938,9 +940,15 @@ export function getDraftOrderShippingMethods(
     | null
     | { accessToken: string | undefined },
   destination?: GetCheckoutSessionShippingRatesInput['destination'],
-  apiHost?: string
+  apiHost?: string,
+  discountCodes?: string[] | null
 ) {
   const GODADDY_HOST = getHostByEnvironment(apiHost);
+  // Coupons an express wallet applied aren't saved on the order; rates use their
+  // product discount when they're sent.
+  const variables = discountCodes?.length
+    ? { destination, discountCodes }
+    : { destination };
 
   if (sessionOrAuth && 'accessToken' in sessionOrAuth) {
     if (!sessionOrAuth.accessToken) {
@@ -948,14 +956,9 @@ export function getDraftOrderShippingMethods(
     }
     return graphqlRequestWithErrors<
       ResultOf<typeof DraftOrderShippingRatesQuery>
-    >(
-      GODADDY_HOST,
-      DraftOrderShippingRatesQuery,
-      { destination },
-      {
-        Authorization: `Bearer ${sessionOrAuth.accessToken}`,
-      }
-    );
+    >(GODADDY_HOST, DraftOrderShippingRatesQuery, variables, {
+      Authorization: `Bearer ${sessionOrAuth.accessToken}`,
+    });
   }
 
   const session = sessionOrAuth;
@@ -965,16 +968,11 @@ export function getDraftOrderShippingMethods(
 
   return graphqlRequestWithErrors<
     ResultOf<typeof DraftOrderShippingRatesQuery>
-  >(
-    GODADDY_HOST,
-    DraftOrderShippingRatesQuery,
-    { destination },
-    {
-      'x-session-token': `${session.token}`,
-      'x-session-id': session.id,
-      'x-store-id': session.storeId,
-    }
-  );
+  >(GODADDY_HOST, DraftOrderShippingRatesQuery, variables, {
+    'x-session-token': `${session.token}`,
+    'x-session-id': session.id,
+    'x-store-id': session.storeId,
+  });
 }
 
 export function applyDeliveryMethod(

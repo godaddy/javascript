@@ -90,6 +90,8 @@ export type StripeExpressCheckoutData = {
   // Calculated values from express checkout flow
   calculatedTaxes?: CalculatedTaxes | null;
   calculatedAdjustments?: CalculatedAdjustments | null;
+  // Coupon codes the wallet applied; confirm re-prices discounts from these
+  discountCodes?: string[] | null;
   // Shipping info
   shippingTotal?: {
     currencyCode: string;
@@ -402,6 +404,17 @@ export function useStripeCheckout({ mode }: UseStripeCheckoutOptions) {
                 // Include calculated adjustments (discounts) if available
                 ...(expressData?.calculatedAdjustments
                   ? { calculatedAdjustments: expressData.calculatedAdjustments }
+                  : {}),
+                // Codes the wallet priced, or an empty list when it applied no coupon so
+                // checkout removes any coupon saved on the order.
+                ...(expressData?.discountCodes
+                  ? {
+                      discountCodes:
+                        expressData.calculatedAdjustments &&
+                        expressData.discountCodes.length > 0
+                          ? expressData.discountCodes
+                          : [],
+                    }
                   : {}),
                 // Include billing address if available
                 ...(billing ? { billing } : {}),
