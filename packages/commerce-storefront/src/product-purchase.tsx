@@ -27,7 +27,11 @@ const disabledReasons: Record<Exclude<ProductDetailsStatus, 'ready'>, Storefront
 const maxChoiceButtons: number = 8;
 
 export interface ProductDetailsPurchaseProps extends ProductDetailsPartProps {
-  /** A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. */
+  /**
+   * A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. These are fixed
+   * values applied to whichever SKU the shopper has selected; if a customization belongs only to some variants, keep
+   * it in sync with the selection yourself, such as from `useProductDetails`'s `selectedSku`.
+   */
   details?: AddToCartItemInput['details'];
   metafields?: AddToCartItemInput['metafields'];
 }
@@ -437,7 +441,11 @@ export function ProductDetailsQuantity({ className }: ProductDetailsPartProps): 
 }
 
 export interface ProductDetailsAddToCartProps extends ProductDetailsPartProps {
-  /** A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. */
+  /**
+   * A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. These are fixed
+   * values applied to whichever SKU the shopper has selected; if a customization belongs only to some variants, keep
+   * it in sync with the selection yourself, such as from `useProductDetails`'s `selectedSku`.
+   */
   details?: AddToCartItemInput['details'];
   metafields?: AddToCartItemInput['metafields'];
   /** Replaces the button label. A function receives `busy` and `soldOut`; the button keeps its rules either way. */

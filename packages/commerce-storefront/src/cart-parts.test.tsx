@@ -670,6 +670,16 @@ describe('composable cart', () => {
     expect(body).toEqual({ skuId: 'sku-mug', name: 'Mug', quantity: 1 });
   });
 
+  it('forwards empty details and metafields from AddToCartButton, unlike unset ones', async () => {
+    const fetchMock = mockStore();
+    render(app(<AddToCartButton sku={{ id: 'sku-mug' }} name='Mug' details={{}} metafields={[]} />));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to cart' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const itemsCall = fetchMock.mock.calls.find(([input]) => String(input).includes('/items'));
+    const body = JSON.parse(String(itemsCall?.[1]?.body));
+    expect(body).toEqual({ skuId: 'sku-mug', name: 'Mug', quantity: 1, details: {}, metafields: [] });
+  });
+
   it('surfaces selectedAddons in useCart() options alongside selectedOptions', async () => {
     localStorage.setItem(storageKey, 'cart-1');
     vi.stubGlobal(

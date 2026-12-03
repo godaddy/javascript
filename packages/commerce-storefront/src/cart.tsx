@@ -108,7 +108,11 @@ export interface AddToCartButtonProps {
   sku: SKU;
   name: string;
   quantity?: number;
-  /** A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. */
+  /**
+   * A shopper customization, such as an engraving addon or an uploaded design, carried to Commerce. Two adds of the
+   * same `sku` merge into one line unless at least one includes `details.selectedAddons` — without it, a second
+   * add's `metafields` or `productAssetUrl` silently replaces the first's (see docs/server-api.md).
+   */
   details?: AddToCartItemInput['details'];
   metafields?: AddToCartItemInput['metafields'];
   /** Replaces the label. A function receives `busy` and `soldOut`; the button keeps its rules either way. */
