@@ -28,7 +28,11 @@ export class MissingHeaderError extends VerificationError {
 }
 
 /**
- * Error thrown when the signature timestamp is too old
+ * Error for a signature timestamp that is too old.
+ *
+ * Not returned for signature version 1.0: that version does not sign the
+ * timestamp header, so its age proves nothing. Kept for a future signature
+ * version that signs it.
  */
 export class ExpiredSignatureError extends VerificationError {
   constructor({
@@ -129,6 +133,57 @@ export class InvalidVersionError extends VerificationError {
           field: 'x-godaddy-signature-version',
           value: version,
           location: 'header',
+        },
+      ],
+    });
+  }
+}
+
+/**
+ * Error for a request whose raw body is not available. The signature covers
+ * the exact body bytes, so a parsed body can't be verified: re-serializing it
+ * can change key order, spacing or escapes.
+ */
+export class RawBodyRequiredError extends VerificationError {
+  constructor({ correlationId }: { correlationId?: string } = {}) {
+    super({
+      name: 'RAW_BODY_REQUIRED',
+      message: 'The raw request body is required to verify the signature',
+      correlationId,
+      details: [
+        {
+          issue: 'RAW_BODY_REQUIRED',
+          description:
+            'Pass the body exactly as received (a Buffer, Uint8Array, ArrayBuffer or string), not a parsed object. With Express, keep it with express.json({ verify }) as req.rawBody or use express.raw()',
+          field: 'body',
+          location: 'body',
+        },
+      ],
+    });
+  }
+}
+
+/**
+ * Error for a public key that is missing, can't be parsed, or is not an
+ * ECDSA P-256 key. The message never includes the key.
+ */
+export class InvalidPublicKeyError extends VerificationError {
+  constructor({
+    reason,
+    correlationId,
+  }: {
+    reason: string;
+    correlationId?: string;
+  }) {
+    super({
+      name: 'INVALID_PUBLIC_KEY',
+      message: 'The configured public key cannot be used',
+      correlationId,
+      details: [
+        {
+          issue: 'INVALID_PUBLIC_KEY',
+          description: reason,
+          field: 'publicKey',
         },
       ],
     });
