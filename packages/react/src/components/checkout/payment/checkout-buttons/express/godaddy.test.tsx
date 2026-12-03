@@ -176,6 +176,7 @@ describe('ExpressCheckoutButton coupon sync', () => {
     mocks.abortApplePaySession.mockReset();
     mocks.mountOptions = null;
     mocks.getTaxes.mockReset();
+    mocks.confirmExpress.mockReset().mockResolvedValue(undefined);
     (window as unknown as { TokenizeJs: unknown }).TokenizeJs = FakeTokenizeJs;
   });
 
@@ -245,6 +246,84 @@ describe('ExpressCheckoutButton coupon sync', () => {
     expect(updateWith).toHaveBeenCalledTimes(1);
     expect(updateWith.mock.calls[0][0].shippingMethods).toEqual([
       expect.objectContaining({ label: 'standard', amount: '15.00' }),
+    ]);
+  });
+
+  async function walletAtAddress() {
+    render(<ExpressCheckoutButton />);
+    await waitFor(() =>
+      expect(mocks.handlers.shipping_address_change).toBeDefined()
+    );
+    mocks.getShippingMethods.mockResolvedValueOnce([rate('standard', 1000)]);
+    await act(async () => {
+      await mocks.handlers.shipping_address_change({
+        shippingAddress: { countryCode: 'US', postalCode: '85001' },
+        updateWith: vi.fn(),
+      });
+    });
+  }
+
+  async function changeCoupon(couponCode: string) {
+    const updateWith = vi.fn();
+    await act(async () => {
+      await mocks.handlers.coupon_code_change({ couponCode, updateWith });
+    });
+    return updateWith;
+  }
+
+  async function confirmInput() {
+    mocks.confirmExpress.mockReset().mockResolvedValue(undefined);
+    await act(async () => {
+      await mocks.handlers.payment_authorized({
+        nonce: 'wallet-nonce',
+        source: 'apple_pay',
+        complete: vi.fn(),
+      });
+    });
+    return mocks.confirmExpress.mock.calls[0]?.[0];
+  }
+
+  it('keeps the previous coupon and rates when the new coupon gets no rates', async () => {
+    await walletAtAddress();
+
+    // checkout-api returns no rates for a code it can't price.
+    mocks.getShippingMethods.mockResolvedValueOnce([]);
+    const pricedBefore = mocks.getPriceAdjustments.mock.calls.length;
+    const updateWith = await changeCoupon('NOTACODE');
+
+    expect(updateWith).toHaveBeenCalledOnce();
+    expect(updateWith.mock.calls[0][0]).toEqual({
+      error: expect.objectContaining({ code: 'invalid_coupon_code' }),
+    });
+    // It stops before pricing the code.
+    expect(mocks.getPriceAdjustments).toHaveBeenCalledTimes(pricedBefore);
+
+    const input = await confirmInput();
+    expect(input.discountCodes).toEqual(['BIG']);
+    expect(input.shippingLines).toEqual([
+      expect.objectContaining({
+        requestedService: 'standard',
+        amount: { value: 1000, currencyCode: 'USD' },
+      }),
+    ]);
+  });
+
+  it('keeps the previous coupon and rates when the new coupon is rejected', async () => {
+    await walletAtAddress();
+
+    // Rated, but the discount service rejects the code.
+    mocks.getShippingMethods.mockResolvedValueOnce([rate('standard', 1500)]);
+    mocks.getPriceAdjustments.mockRejectedValueOnce(new Error('invalid'));
+    const updateWith = await changeCoupon('EXPIRED');
+
+    expect(updateWith.mock.calls[0][0]).toEqual({
+      error: expect.objectContaining({ code: 'invalid_coupon_code' }),
+    });
+
+    const input = await confirmInput();
+    expect(input.discountCodes).toEqual(['BIG']);
+    expect(input.shippingLines).toEqual([
+      expect.objectContaining({ amount: { value: 1000, currencyCode: 'USD' } }),
     ]);
   });
 

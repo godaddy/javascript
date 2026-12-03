@@ -564,35 +564,68 @@ export function ExpressCheckoutButton() {
       // Start with the base line items
       const baseLineItems = [...poyntExpressRequest.lineItems];
 
+      // If the coupon change fails at any step, put back what the wallet showed
+      // before it, so a bad code never wipes the buyer's rates, shipping or taxes.
+      const previous = {
+        couponCode: appliedCouponCodeRef.current,
+        adjustments: calculatedAdjustmentsRef.current,
+        shippingMethod,
+        shippingMethods,
+        calculatedTaxes,
+        totals: godaddyTotals,
+      };
+      const revert = () => {
+        appliedCouponCodeRef.current = previous.couponCode;
+        calculatedAdjustmentsRef.current = previous.adjustments;
+        setShippingMethod(previous.shippingMethod);
+        setShippingMethods(previous.shippingMethods);
+        setCalculatedTaxes(previous.calculatedTaxes);
+        setGoDaddyTotals(previous.totals);
+      };
+
       // A coupon changes the product discount shipping is rated on, as it does in
       // standard checkout, so re-rate the wallet's address with the new code and
       // keep the selected method (or the cheapest) at its new cost.
       let shippingAmount = godaddyTotals.shipping.value;
       let refreshedShippingMethods: WalletRequestUpdate['shippingMethods'];
       if (shippingAddress) {
+        let methods: Awaited<ReturnType<typeof getSortedShippingMethods>> = [];
         try {
-          const methods = await getSortedShippingMethods({
+          methods = await getSortedShippingMethods({
             shippingAddress,
             discountCodes: couponCode ? [couponCode] : [],
           });
-          const selected =
-            methods.find(method => method.label === shippingMethod) ??
-            methods[0];
-          shippingAmount = selected?.amount ?? 0;
-          setShippingMethod(selected?.label || null);
-          setGoDaddyTotals(value => ({
-            ...value,
-            shipping: { currencyCode, value: shippingAmount },
-          }));
-          refreshedShippingMethods = methods.map(method => ({
-            id: method.id || '',
-            label: method.label,
-            detail: method.detail,
-            amount: method.displayAmount,
-          }));
         } catch {
-          // Keep the current rates; confirm re-checks the selected one.
+          // Handled below with an empty result.
         }
+        // No rates for the new coupon (a code checkout can't price, or a failed
+        // request): keep the wallet as it was.
+        if (methods.length === 0) {
+          revert();
+          e.updateWith({
+            error: couponCode
+              ? {
+                  code: 'invalid_coupon_code',
+                  message: `Could not apply coupon code ${couponCode}`,
+                }
+              : { code: 'unknown', message: t.shipping.failedToLoadMethods },
+          });
+          return;
+        }
+        const selected =
+          methods.find(method => method.label === shippingMethod) ?? methods[0];
+        shippingAmount = selected?.amount ?? 0;
+        setShippingMethod(selected?.label || null);
+        setGoDaddyTotals(value => ({
+          ...value,
+          shipping: { currencyCode, value: shippingAmount },
+        }));
+        refreshedShippingMethods = methods.map(method => ({
+          id: method.id || '',
+          label: method.label,
+          detail: method.detail,
+          amount: method.displayAmount,
+        }));
       }
 
       if (!couponCode) {
@@ -625,6 +658,7 @@ export function ExpressCheckoutButton() {
               }));
             }
           } catch (_taxError) {
+            revert();
             e.updateWith({
               error: {
                 code: 'unknown',
@@ -708,6 +742,7 @@ export function ExpressCheckoutButton() {
           });
 
           if (!adjustments) {
+            revert();
             track({
               eventId: eventIds.discountError,
               type: TrackingEventType.EVENT,
@@ -759,6 +794,7 @@ export function ExpressCheckoutButton() {
                   }));
                 }
               } catch (_taxError) {
+                revert();
                 e.updateWith({
                   error: {
                     code: 'unknown',
@@ -880,6 +916,8 @@ export function ExpressCheckoutButton() {
           };
         }
       }
+
+      if (updatedOrder.error) revert();
 
       // Update the wallet with the new order information
       // console.log("[poynt collect] Updating order with", { updatedOrder });
@@ -1493,6 +1531,7 @@ export function ExpressCheckoutButton() {
     shippingAddress,
     shippingMethod,
     shippingMethods,
+    calculatedTaxes,
     godaddyTotals,
     poyntExpressRequest,
     currencyCode,
