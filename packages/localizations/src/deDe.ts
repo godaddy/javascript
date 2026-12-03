@@ -384,6 +384,10 @@ export const deDe = {
       'Anderen Trinkgeldbetrag versuchen oder Kein Trinkgeld auswählen',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Trinkgeld ist bei Offline-Zahlungen nicht möglich',
+    DISCOUNT_MISMATCH:
+      'Die Rabatte haben sich geändert. Prüfe deine Bestellung und versuche es erneut.',
+    TAX_MISMATCH:
+      'Die Steuern haben sich geändert. Prüfe deine Bestellung und versuche es erneut.',
   },
   storefront: {
     product: 'Produkt',

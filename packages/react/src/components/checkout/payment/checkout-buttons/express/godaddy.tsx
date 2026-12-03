@@ -842,6 +842,7 @@ export function ExpressCheckoutButton() {
     collect.current.on('payment_authorized', async event => {
       // Read from refs to avoid stale closures
       const currentAdjustments = calculatedAdjustmentsRef.current;
+      const currentCouponCode = appliedCouponCodeRef.current;
 
       const nonce = event?.nonce;
 
@@ -864,6 +865,10 @@ export function ExpressCheckoutButton() {
           ...(calculatedTaxes ? { calculatedTaxes } : {}),
           ...(currentAdjustments
             ? { calculatedAdjustments: currentAdjustments }
+            : {}),
+          // Confirm re-prices discounts from these codes rather than the amounts.
+          ...(currentAdjustments && currentCouponCode
+            ? { discountCodes: [currentCouponCode] }
             : {}),
           ...(event?.billingAddress
             ? {

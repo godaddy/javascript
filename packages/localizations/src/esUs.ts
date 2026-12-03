@@ -366,6 +366,10 @@ export const esUs = {
     TIP_CHARGE_FAILED: 'Pruebe otra cantidad de propina o elija Sin Propina',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'No se aceptan propinas en los pagos offline',
+    DISCOUNT_MISMATCH:
+      'Los descuentos cambiaron. Revisa tu pedido e inténtalo de nuevo.',
+    TAX_MISMATCH:
+      'Los impuestos cambiaron. Revisa tu pedido e inténtalo de nuevo.',
   },
   storefront: {
     product: 'Producto',

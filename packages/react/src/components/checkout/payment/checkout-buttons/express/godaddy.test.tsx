@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getPriceAdjustments: vi.fn(),
   getShippingMethods: vi.fn(),
   getTaxes: vi.fn(),
+  confirmExpress: vi.fn(),
   setCheckoutErrors: vi.fn(),
   mountOptions: null as null | {
     buttonOptions: { onClick: (args: { source?: string }) => unknown };
@@ -74,7 +75,9 @@ vi.mock(
 );
 vi.mock(
   '@/components/checkout/payment/utils/use-confirm-express-checkout',
-  () => ({ useConfirmExpressCheckout: () => ({ mutateAsync: vi.fn() }) })
+  () => ({
+    useConfirmExpressCheckout: () => ({ mutateAsync: mocks.confirmExpress }),
+  })
 );
 vi.mock('@/components/checkout/payment/utils/use-is-payment-disabled', () => ({
   useIsPaymentDisabled: () => false,
@@ -293,5 +296,86 @@ describe('ExpressCheckoutButton coupon sync', () => {
     expect(mocks.setCheckoutErrors).toHaveBeenLastCalledWith([
       enUs.shipping.failedToLoadMethods,
     ]);
+  });
+});
+
+describe('ExpressCheckoutButton confirm', () => {
+  const usd = (value: number) => ({ value, currencyCode: 'USD' });
+  const quote = {
+    adjustments: [],
+    lines: [
+      {
+        calculationLine: { id: 'line-1', type: 'SKU' },
+        adjustments: [
+          {
+            adjustment: {
+              name: 'BIG',
+              label: 'Big',
+              id: 'a1',
+              description: null,
+            },
+            totalAmount: usd(800),
+          },
+        ],
+        totalDiscountAmount: usd(800),
+        totalFeeAmount: usd(0),
+      },
+    ],
+    totalDiscountAmount: usd(800),
+    totalFeeAmount: usd(0),
+  };
+
+  beforeEach(() => {
+    mocks.tokenizeOptions = [];
+    mocks.handlers = {};
+    mocks.mountOptions = null;
+    mocks.getShippingMethods.mockReset();
+    mocks.getTaxes.mockReset();
+    mocks.confirmExpress.mockReset().mockResolvedValue(undefined);
+    mocks.getPriceAdjustments.mockReset().mockResolvedValue(quote);
+    (window as unknown as { TokenizeJs: unknown }).TokenizeJs = FakeTokenizeJs;
+  });
+
+  async function authorize() {
+    await waitFor(() =>
+      expect(mocks.handlers.payment_authorized).toBeDefined()
+    );
+    await act(async () => {
+      await mocks.handlers.payment_authorized({
+        nonce: 'wallet-nonce',
+        source: 'apple_pay',
+        complete: vi.fn(),
+      });
+    });
+    return mocks.confirmExpress.mock.calls[0]?.[0];
+  }
+
+  it('confirms with the coupon code so checkout can re-price the discount', async () => {
+    mocks.draftOrder = draftOrder();
+    render(<ExpressCheckoutButton />);
+    await waitFor(() => expect(mocks.getPriceAdjustments).toHaveBeenCalled());
+
+    const input = await authorize();
+
+    expect(input).toMatchObject({
+      isExpress: true,
+      discountCodes: ['BIG'],
+      calculatedAdjustments: { totalDiscountAmount: usd(800) },
+    });
+  });
+
+  it('sends no discount codes without a coupon', async () => {
+    mocks.draftOrder = {
+      ...draftOrder(),
+      discounts: [],
+      lineItems: [{ id: 'line-1', discounts: [] }],
+    };
+    render(<ExpressCheckoutButton />);
+    await waitFor(() => expect(mocks.tokenizeOptions).toHaveLength(1));
+
+    const input = await authorize();
+
+    expect(input).not.toHaveProperty('discountCodes');
+    expect(input).not.toHaveProperty('calculatedAdjustments');
   });
 });

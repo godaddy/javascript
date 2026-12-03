@@ -359,6 +359,8 @@ export const viVn = {
     TIP_CHARGE_FAILED: 'Hãy thử số tiền tip khác hoặc chọn Không tip',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Không hỗ trợ tiền tip cho thanh toán ngoại tuyến',
+    DISCOUNT_MISMATCH: 'Giảm giá đã thay đổi. Hãy xem lại đơn hàng và thử lại.',
+    TAX_MISMATCH: 'Thuế đã thay đổi. Hãy xem lại đơn hàng và thử lại.',
   },
   storefront: {
     product: 'Sản phẩm',

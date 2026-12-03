@@ -366,6 +366,10 @@ export const esCo = {
     TIP_CHARGE_FAILED: 'Prueba otro monto de propina o elige Sin propina',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'No se aceptan propinas en los pagos sin conexión',
+    DISCOUNT_MISMATCH:
+      'Los descuentos cambiaron. Revisa tu pedido e inténtalo de nuevo.',
+    TAX_MISMATCH:
+      'Los impuestos cambiaron. Revisa tu pedido e inténtalo de nuevo.',
   },
   storefront: {
     product: 'Producto',

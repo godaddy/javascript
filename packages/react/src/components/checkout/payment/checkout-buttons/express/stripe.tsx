@@ -520,6 +520,9 @@ export function StripeExpressCheckoutForm() {
           event,
           calculatedTaxes,
           calculatedAdjustments: calculatedAdjustmentsRef.current,
+          discountCodes: appliedCouponCodeRef.current
+            ? [appliedCouponCodeRef.current]
+            : null,
           shippingTotal: selectedShippingRate
             ? {
                 currencyCode,
