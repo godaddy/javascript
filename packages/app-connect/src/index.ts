@@ -14,6 +14,8 @@ export type { VerifiableRequest } from './types/verifiable-request';
 // Export errors
 export { VerificationError } from './errors/base-error';
 export {
+  InvalidPublicKeyError,
+  RawBodyRequiredError,
   MissingHeaderError,
   ExpiredSignatureError,
   InvalidSignatureError,
