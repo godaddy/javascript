@@ -945,10 +945,10 @@ export function getDraftOrderShippingMethods(
 ) {
   const GODADDY_HOST = getHostByEnvironment(apiHost);
   // Coupons an express wallet applied aren't saved on the order; rates use their
-  // product discount when they're sent.
-  const variables = discountCodes?.length
-    ? { destination, discountCodes }
-    : { destination };
+  // product discount when they're sent. An empty list is sent too: it means the
+  // wallet applied no coupon, so rates use the full subtotal as confirm will.
+  const variables =
+    discountCodes != null ? { destination, discountCodes } : { destination };
 
   if (sessionOrAuth && 'accessToken' in sessionOrAuth) {
     if (!sessionOrAuth.accessToken) {
