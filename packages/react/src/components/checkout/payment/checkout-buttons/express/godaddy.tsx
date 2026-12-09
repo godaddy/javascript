@@ -590,25 +590,29 @@ export function ExpressCheckoutButton() {
       let refreshedShippingMethods: WalletRequestUpdate['shippingMethods'];
       if (shippingAddress) {
         let methods: Awaited<ReturnType<typeof getSortedShippingMethods>> = [];
+        let ratesFailed = false;
         try {
           methods = await getSortedShippingMethods({
             shippingAddress,
             discountCodes: couponCode ? [couponCode] : [],
           });
         } catch {
-          // Handled below with an empty result.
+          ratesFailed = true;
         }
-        // No rates for the new coupon (a code checkout can't price, or a failed
-        // request): keep the wallet as it was.
+        // No rates: keep the wallet as it was. A failed request says so rather than
+        // blaming the code. Checkout rates a code it can't price on the full
+        // subtotal, so an empty result means no method ships the subtotal after
+        // this coupon.
         if (methods.length === 0) {
           revert();
           e.updateWith({
-            error: couponCode
-              ? {
-                  code: 'invalid_coupon_code',
-                  message: `Could not apply coupon code ${couponCode}`,
-                }
-              : { code: 'unknown', message: t.shipping.failedToLoadMethods },
+            error:
+              couponCode && !ratesFailed
+                ? {
+                    code: 'invalid_coupon_code',
+                    message: `Could not apply coupon code ${couponCode}`,
+                  }
+                : { code: 'unknown', message: t.shipping.failedToLoadMethods },
           });
           return;
         }

@@ -286,7 +286,7 @@ describe('ExpressCheckoutButton coupon sync', () => {
   it('keeps the previous coupon and rates when the new coupon gets no rates', async () => {
     await walletAtAddress();
 
-    // checkout-api returns no rates for a code it can't price.
+    // No method ships the subtotal after this coupon.
     mocks.getShippingMethods.mockResolvedValueOnce([]);
     const pricedBefore = mocks.getPriceAdjustments.mock.calls.length;
     const updateWith = await changeCoupon('NOTACODE');
@@ -296,6 +296,29 @@ describe('ExpressCheckoutButton coupon sync', () => {
       error: expect.objectContaining({ code: 'invalid_coupon_code' }),
     });
     // It stops before pricing the code.
+    expect(mocks.getPriceAdjustments).toHaveBeenCalledTimes(pricedBefore);
+
+    const input = await confirmInput();
+    expect(input.discountCodes).toEqual(['BIG']);
+    expect(input.shippingLines).toEqual([
+      expect.objectContaining({
+        requestedService: 'standard',
+        amount: { value: 1000, currencyCode: 'USD' },
+      }),
+    ]);
+  });
+
+  it('says rates failed to load, not that the code is bad, when the rates request fails', async () => {
+    await walletAtAddress();
+
+    mocks.getShippingMethods.mockRejectedValueOnce(new Error('rates failed'));
+    const pricedBefore = mocks.getPriceAdjustments.mock.calls.length;
+    const updateWith = await changeCoupon('GOODCODE');
+
+    expect(updateWith).toHaveBeenCalledOnce();
+    expect(updateWith.mock.calls[0][0]).toEqual({
+      error: { code: 'unknown', message: enUs.shipping.failedToLoadMethods },
+    });
     expect(mocks.getPriceAdjustments).toHaveBeenCalledTimes(pricedBefore);
 
     const input = await confirmInput();
