@@ -125,7 +125,9 @@ export function ExpressCheckoutButton() {
             },
           },
         ],
-        discountAdjustments: discountAdjustments || undefined,
+        // No coupon is an empty override, so the order's saved discounts aren't taxed:
+        // confirm removes them for a wallet with no coupon.
+        discountAdjustments: discountAdjustments || {},
       };
 
       return await getTaxes.mutateAsync(taxesRequest);
@@ -134,13 +136,29 @@ export function ExpressCheckoutButton() {
   );
 
   const getSortedShippingMethods = useCallback(
-    async ({ shippingAddress: address }: { shippingAddress: Address }) => {
+    async ({
+      shippingAddress: address,
+      discountCodes,
+    }: {
+      shippingAddress: Address;
+      // Defaults to the coupon the wallet currently applies.
+      discountCodes?: string[] | null;
+    }) => {
+      const couponCode = appliedCouponCodeRef.current;
+      // No coupon is an empty list: rate the full subtotal, as confirm will charge it.
+      const appliedCodes = couponCode ? [couponCode] : [];
       const shippingMethodsData = await getShippingMethodsByAddress.mutateAsync(
         {
-          countryCode: address.countryCode || 'US',
-          postalCode: address.postalCode || '',
-          adminArea2: address.locality || '',
-          adminArea1: address.administrativeArea || '',
+          destination: {
+            countryCode: address.countryCode || 'US',
+            postalCode: address.postalCode || '',
+            adminArea2: address.locality || '',
+            adminArea1: address.administrativeArea || '',
+          },
+          // Rates use the subtotal after the wallet coupon's product discount, as
+          // standard checkout's rates use the order's saved coupon.
+          discountCodes:
+            discountCodes !== undefined ? discountCodes : appliedCodes,
         }
       );
 
@@ -546,6 +564,74 @@ export function ExpressCheckoutButton() {
       // Start with the base line items
       const baseLineItems = [...poyntExpressRequest.lineItems];
 
+      // If the coupon change fails at any step, put back what the wallet showed
+      // before it, so a bad code never wipes the buyer's rates, shipping or taxes.
+      const previous = {
+        couponCode: appliedCouponCodeRef.current,
+        adjustments: calculatedAdjustmentsRef.current,
+        shippingMethod,
+        shippingMethods,
+        calculatedTaxes,
+        totals: godaddyTotals,
+      };
+      const revert = () => {
+        appliedCouponCodeRef.current = previous.couponCode;
+        calculatedAdjustmentsRef.current = previous.adjustments;
+        setShippingMethod(previous.shippingMethod);
+        setShippingMethods(previous.shippingMethods);
+        setCalculatedTaxes(previous.calculatedTaxes);
+        setGoDaddyTotals(previous.totals);
+      };
+
+      // A coupon changes the product discount shipping is rated on, as it does in
+      // standard checkout, so re-rate the wallet's address with the new code and
+      // keep the selected method (or the cheapest) at its new cost.
+      let shippingAmount = godaddyTotals.shipping.value;
+      let refreshedShippingMethods: WalletRequestUpdate['shippingMethods'];
+      if (shippingAddress) {
+        let methods: Awaited<ReturnType<typeof getSortedShippingMethods>> = [];
+        let ratesFailed = false;
+        try {
+          methods = await getSortedShippingMethods({
+            shippingAddress,
+            discountCodes: couponCode ? [couponCode] : [],
+          });
+        } catch {
+          ratesFailed = true;
+        }
+        // No rates: keep the wallet as it was. A failed request says so rather than
+        // blaming the code. Checkout rates a code it can't price on the full
+        // subtotal, so an empty result means no method ships the subtotal after
+        // this coupon.
+        if (methods.length === 0) {
+          revert();
+          e.updateWith({
+            error:
+              couponCode && !ratesFailed
+                ? {
+                    code: 'invalid_coupon_code',
+                    message: `Could not apply coupon code ${couponCode}`,
+                  }
+                : { code: 'unknown', message: t.shipping.failedToLoadMethods },
+          });
+          return;
+        }
+        const selected =
+          methods.find(method => method.label === shippingMethod) ?? methods[0];
+        shippingAmount = selected?.amount ?? 0;
+        setShippingMethod(selected?.label || null);
+        setGoDaddyTotals(value => ({
+          ...value,
+          shipping: { currencyCode, value: shippingAmount },
+        }));
+        refreshedShippingMethods = methods.map(method => ({
+          id: method.id || '',
+          label: method.label,
+          detail: method.detail,
+          amount: method.displayAmount,
+        }));
+      }
+
       if (!couponCode) {
         // User removed the coupon code - clear refs
         appliedCouponCodeRef.current = null;
@@ -560,7 +646,7 @@ export function ExpressCheckoutButton() {
           try {
             const recalculatedTaxes = await calculateGodaddyExpressTaxes({
               address: shippingAddress,
-              shippingAmount: godaddyTotals.shipping.value,
+              shippingAmount: shippingAmount,
               discountAdjustments: {},
             });
 
@@ -576,6 +662,7 @@ export function ExpressCheckoutButton() {
               }));
             }
           } catch (_taxError) {
+            revert();
             e.updateWith({
               error: {
                 code: 'unknown',
@@ -589,11 +676,11 @@ export function ExpressCheckoutButton() {
         // Add shipping and taxes if they exist
         const finalLineItems = [...baseLineItems];
 
-        if (godaddyTotals.shipping.value > 0) {
+        if (shippingAmount > 0) {
           finalLineItems.push({
             label: 'Shipping',
             amount: formatCurrency({
-              amount: godaddyTotals.shipping.value,
+              amount: shippingAmount,
               currencyCode,
               inputInMinorUnits: true,
               returnRaw: true,
@@ -615,9 +702,7 @@ export function ExpressCheckoutButton() {
 
         // Calculate the total in minor units then format with proper currency precision
         const totalInMinorUnits =
-          (totals?.subTotal?.value || 0) +
-          godaddyTotals.shipping.value +
-          updatedTaxValue;
+          (totals?.subTotal?.value || 0) + shippingAmount + updatedTaxValue;
 
         const totalAmount = formatCurrency({
           amount: totalInMinorUnits,
@@ -645,7 +730,7 @@ export function ExpressCheckoutButton() {
           let shippingLines: ReturnType<typeof convertAddressToShippingLines>;
           if (shippingAddress && shippingMethod) {
             const selectedMethodInfo = {
-              amount: godaddyTotals.shipping.value,
+              amount: shippingAmount,
               name: shippingMethod,
             };
             shippingLines = convertAddressToShippingLines(
@@ -661,6 +746,7 @@ export function ExpressCheckoutButton() {
           });
 
           if (!adjustments) {
+            revert();
             track({
               eventId: eventIds.discountError,
               type: TrackingEventType.EVENT,
@@ -696,7 +782,7 @@ export function ExpressCheckoutButton() {
               try {
                 const recalculatedTaxes = await calculateGodaddyExpressTaxes({
                   address: shippingAddress,
-                  shippingAmount: godaddyTotals.shipping.value,
+                  shippingAmount: shippingAmount,
                   discountAdjustments: adjustments,
                 });
 
@@ -712,6 +798,7 @@ export function ExpressCheckoutButton() {
                   }));
                 }
               } catch (_taxError) {
+                revert();
                 e.updateWith({
                   error: {
                     code: 'unknown',
@@ -725,11 +812,11 @@ export function ExpressCheckoutButton() {
             // Build line items with shipping, recalculated taxes, and the new discount
             const finalLineItems = [...baseLineItems];
 
-            if (godaddyTotals.shipping.value > 0) {
+            if (shippingAmount > 0) {
               finalLineItems.push({
                 label: t.totals.shipping,
                 amount: formatCurrency({
-                  amount: godaddyTotals.shipping.value,
+                  amount: shippingAmount,
                   currencyCode,
                   inputInMinorUnits: true,
                   returnRaw: true,
@@ -763,7 +850,7 @@ export function ExpressCheckoutButton() {
             // Calculate the total in minor units then format with proper currency precision
             const totalInMinorUnits =
               (totals?.subTotal?.value || 0) +
-              godaddyTotals.shipping.value +
+              shippingAmount +
               updatedTaxValue -
               adjustmentValue;
 
@@ -834,14 +921,21 @@ export function ExpressCheckoutButton() {
         }
       }
 
+      if (updatedOrder.error) revert();
+
       // Update the wallet with the new order information
       // console.log("[poynt collect] Updating order with", { updatedOrder });
-      e.updateWith(updatedOrder);
+      e.updateWith(
+        refreshedShippingMethods && !updatedOrder.error
+          ? { ...updatedOrder, shippingMethods: refreshedShippingMethods }
+          : updatedOrder
+      );
     });
 
     collect.current.on('payment_authorized', async event => {
       // Read from refs to avoid stale closures
       const currentAdjustments = calculatedAdjustmentsRef.current;
+      const currentCouponCode = appliedCouponCodeRef.current;
 
       const nonce = event?.nonce;
 
@@ -865,6 +959,11 @@ export function ExpressCheckoutButton() {
           ...(currentAdjustments
             ? { calculatedAdjustments: currentAdjustments }
             : {}),
+          // Confirm re-prices discounts from these codes rather than the amounts.
+          // An empty list tells checkout the wallet applied no coupon, so it removes
+          // any coupon saved on the order before charging.
+          discountCodes:
+            currentAdjustments && currentCouponCode ? [currentCouponCode] : [],
           ...(event?.billingAddress
             ? {
                 billing: {
@@ -1436,6 +1535,7 @@ export function ExpressCheckoutButton() {
     shippingAddress,
     shippingMethod,
     shippingMethods,
+    calculatedTaxes,
     godaddyTotals,
     poyntExpressRequest,
     currencyCode,

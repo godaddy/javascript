@@ -46,7 +46,7 @@ export function useReconcileAfterDiscount() {
     );
 
     // A coupon can only change shipping rates through the product discount,
-    // the one coupon input to checkout-api's rate request (adjustedOrderTotal).
+    // the one coupon input to checkout-api's rate request.
     // A failed rates query is refetched regardless so the coupon acts as a retry.
     const productDiscountChanged =
       !updatedOrder ||

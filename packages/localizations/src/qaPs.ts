@@ -367,6 +367,9 @@ export const qaPs = {
     TIP_CHARGE_FAILED: '[Ţrÿ â dîffërëñţ ţîþ âmöüñţ, ör çhööšë Ñö Ţîþ]',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       '[Ţîþš ârë ñöţ šüþþörţëd för öfflîñë þâÿmëñţš]',
+    DISCOUNT_MISMATCH:
+      '[Ðîšçöûñţš hâvë çhâñgëð. Rëvîëw ÿöûr örðër âñð ţrÿ âgâîñ.]',
+    TAX_MISMATCH: '[Ţâxëš hâvë çhâñgëð. Rëvîëw ÿöûr örðër âñð ţrÿ âgâîñ.]',
   },
   storefront: {
     product: '[Product]',

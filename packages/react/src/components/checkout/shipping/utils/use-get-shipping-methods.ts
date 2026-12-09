@@ -11,18 +11,29 @@ export function useGetShippingMethodByAddress() {
 
   return useMutation({
     mutationKey: checkoutMutationKeys.getShippingMethodByAddress(session?.id),
-    mutationFn: async (
-      destination: GetCheckoutSessionShippingRatesInput['destination']
-    ) => {
+    mutationFn: async ({
+      destination,
+      discountCodes,
+    }: {
+      destination: GetCheckoutSessionShippingRatesInput['destination'];
+      // A coupon applied in an express wallet, so rates use its product discount.
+      discountCodes?: string[] | null;
+    }) => {
       if (!session) return;
 
       const data = jwt
         ? await getDraftOrderShippingMethods(
             { accessToken: jwt },
             destination,
-            apiHost
+            apiHost,
+            discountCodes
           )
-        : await getDraftOrderShippingMethods(session, destination, apiHost);
+        : await getDraftOrderShippingMethods(
+            session,
+            destination,
+            apiHost,
+            discountCodes
+          );
 
       return (
         data.checkoutSession?.draftOrder?.calculatedShippingRates?.rates || []
