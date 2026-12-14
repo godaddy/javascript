@@ -66,7 +66,7 @@
     "postcss": "^8.5.3",
     "react": "^19",
     "react-dom": "^19",
-    "react-router": "^7.0.0",
+    "react-router": "^7.18.5",
     "tailwindcss": "^4.1.4",
     "tailwindcss-v3": "npm:tailwindcss@^3.4.19",
     "tsdown": "^0.15.6",
