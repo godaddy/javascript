@@ -37,7 +37,7 @@ import { verifyAction, verifyWebhookSubscription, VerifiableRequest } from '@god
 
 Verify that incoming requests to your application are genuinely from the GoDaddy platform by validating cryptographic signatures added by GoDaddy's Traefik middleware.
 
-- ECDSA-P256-SHA256 signature verification
+- ECDSA-P256-SHA256 signature verification over the exact request bytes
 - Express.js and Next.js framework adapters (with dedicated subpath exports)
 - Standardized GoDaddy error responses
 - Configurable via environment variables or runtime options
@@ -68,10 +68,24 @@ Or provide it directly in your code:
 ```typescript
 import { verifyAction } from '@godaddy/app-connect';
 
-const result = verifyAction(request, {
+const result = await verifyAction(request, {
   publicKey: 'base64_encoded_public_key'
 });
 ```
+
+The key must be an ECDSA P-256 public key, given either as base64 DER (SPKI) or as a PEM `-----BEGIN PUBLIC KEY-----` block. A PEM in an environment variable may use escaped `\n` newlines. Other key types and curves are refused with `INVALID_PUBLIC_KEY`, as is a missing key.
+
+#### Raw request body for action verification
+
+The signature covers the exact body bytes, so `verifyAction` needs the body as it was received: a Buffer, Uint8Array, ArrayBuffer or string. It refuses a parsed object with `RAW_BODY_REQUIRED` instead of re-serializing it, because `JSON.stringify` can produce different bytes (key order, spacing, escapes) and fail genuine requests. A request without a body needs nothing extra.
+
+- **Express:** keep the raw body with a verify hook, `express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } })`, or use `express.raw({ type: 'application/json' })` on the action route. `createActionMiddleware` reads `req.rawBody` first, then a Buffer `req.body`.
+- **Next.js and direct calls:** pass `body: Buffer.from(await request.arrayBuffer())`, not `await request.json()`. Parse the bytes yourself after verification.
+- **TanStack Start:** `createActionMiddleware` already reads the raw body.
+
+#### Replay protection
+
+Signature version 1.0 signs the method, path, query, the `content-length`, `content-type` and `x-store-id` headers, and the body. It does not sign `x-godaddy-signature-timestamp`, so the timestamp's age is not checked: anyone holding a captured request could change it. A captured request can be replayed to the same path and store until the signing key changes. Make write actions idempotent (for example, keyed on an idempotency key in the body) so a replay has no further effect. The `maxTimestampAgeSeconds` option has no effect and is deprecated; a timestamp age check will apply only to a signature version that signs the timestamp.
 
 #### For Webhook Verification
 
@@ -100,10 +114,19 @@ import { createActionMiddleware } from '@godaddy/app-connect/express';
 
 const app = express();
 
-// Add body parser middleware first
-app.use(express.json());
+// Add body parser middleware first. The verify hook keeps the raw body,
+// which action verification needs: the signature is over the exact bytes.
+// Keep it the Buffer: buf.toString() would turn bytes that aren't valid UTF-8
+// into replacement characters and the signature would no longer match.
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      (req as typeof req & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
 
-// Add action verification middleware
+// Add action verification middleware (it reads req.rawBody)
 app.post('/action-webhook', 
   createActionMiddleware(), 
   (req, res) => {
@@ -130,6 +153,9 @@ app.listen(3000);
 import { verifyAction, VerifiableRequest } from '@godaddy/app-connect/next';
 
 export async function POST(request: Request) {
+  // The signature is over the exact body bytes, so read them, not request.json()
+  const rawBody = Buffer.from(await request.arrayBuffer());
+
   // Transform web standard Request to VerifiableRequest
   const verifiableReq: VerifiableRequest = {
     method: request.method,
@@ -137,19 +163,20 @@ export async function POST(request: Request) {
     path: new URL(request.url).pathname,
     query: Object.fromEntries(new URL(request.url).searchParams),
     headers: Object.fromEntries(request.headers),
-    body: await request.json(),
+    body: rawBody,
   };
 
   // Verify the action request
-  const result = verifyAction(verifiableReq);
+  const result = await verifyAction(verifiableReq);
 
   if (!result.success) {
     // Return error in GoDaddy format
     return Response.json(result.error, { status: 401 });
   }
 
-  // Process the request
-  return Response.json({ message: 'Verified request received!' });
+  // Process the request, parsing the verified bytes
+  const input = rawBody.length > 0 ? JSON.parse(rawBody.toString('utf8')) : {};
+  return Response.json({ message: 'Verified request received!', input });
 }
 ```
 
@@ -160,19 +187,20 @@ export async function POST(request: Request) {
 ```typescript
 import { verifyAction, VerifiableRequest } from '@godaddy/app-connect';
 
-function processActionRequest(req) {
-  // Create a verifiable request object
+async function processActionRequest(req) {
+  // Create a verifiable request object. The body must be the raw bytes as
+  // received (here kept by an express.json() verify hook), not a parsed object.
   const verifiableRequest: VerifiableRequest = {
     method: req.method,
-    url: req.url,
-    path: req.path,
+    url: req.originalUrl,
+    path: req.originalUrl.split('?')[0],
     query: req.query,
     headers: req.headers,
-    body: req.body
+    body: req.rawBody
   };
 
   // Verify the action request
-  const result = verifyAction(verifiableRequest);
+  const result = await verifyAction(verifiableRequest);
 
   if (!result.success) {
     // Handle verification failure
@@ -219,12 +247,14 @@ function processWebhookSubscription(req) {
 
 ### Core Functions
 
-#### `verifyAction(request, options?): Result<void>`
+#### `verifyAction(request, options?): Promise<Result<void>>`
 
 Verifies that a request has a valid GoDaddy platform signature.
 
-- `request`: A `VerifiableRequest` object containing the request details
-- `options`: Optional configuration including the public key
+- `request`: A `VerifiableRequest` object containing the request details. `body` must be the raw body as received (Buffer, Uint8Array, ArrayBuffer or string); a parsed object is refused with `RAW_BODY_REQUIRED`. The query is read from the raw query string in `url` when it has one, otherwise from `query`
+- `options`: Optional configuration
+  - `publicKey`: the ECDSA P-256 public key as base64 DER (SPKI) or PEM (defaults to `GODADDY_PUBLIC_KEY`)
+  - `maxTimestampAgeSeconds`: deprecated and ignored. See [Replay protection](#replay-protection)
 
 Returns a `Result` object that indicates success or contains an error.
 
@@ -276,10 +306,12 @@ The library exports standardized error types that follow GoDaddy's error schema:
 #### Action Verification Errors
 
 - `MissingHeaderError`: When a required header is missing
-- `ExpiredSignatureError`: When the signature timestamp is too old
+- `ExpiredSignatureError`: Not returned for signature version 1.0, which doesn't sign the timestamp
 - `InvalidSignatureError`: When the signature verification fails
 - `InvalidAlgorithmError`: When the signature algorithm is not supported
 - `InvalidVersionError`: When the signature version is not supported
+- `RawBodyRequiredError` (`RAW_BODY_REQUIRED`): When the body is a parsed object, or missing although the headers say one was sent
+- `InvalidPublicKeyError` (`INVALID_PUBLIC_KEY`): When the public key is missing, can't be parsed, or is not an ECDSA P-256 key
 
 #### Webhook Verification Errors
 

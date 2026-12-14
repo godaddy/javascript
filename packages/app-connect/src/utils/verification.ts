@@ -1,11 +1,13 @@
 import * as crypto from 'node:crypto';
+import { types } from 'node:util';
 import { VerificationError } from '../errors/base-error';
 import {
-  ExpiredSignatureError,
   InvalidAlgorithmError,
+  InvalidPublicKeyError,
   InvalidSignatureError,
   InvalidVersionError,
   MissingHeaderError,
+  RawBodyRequiredError,
 } from '../errors/verification-errors';
 import { type Result, error, ok } from '../types/result';
 import type { VerifiableRequest } from '../types/verifiable-request';
@@ -13,144 +15,261 @@ import {
   VERIFICATION_CONSTANTS,
   type VerificationOptions,
   type WebhookVerificationOptions,
-  getPublicKeyBuffer,
   getWebhookSecret,
 } from './config';
 import { logger } from './logger';
-import { base64ToArrayBuffer, stringToArrayBuffer } from './strings';
+import { PublicKeyProblem, loadPublicKey } from './public-key';
 
 /**
- * Headers that are included in the canonicalization for signatures
- * IMPORTANT: Order must match the Go middleware exactly
+ * Headers that are included in the canonicalization for signatures, in the
+ * order they are written (sorted by name). Must match the platform's signer.
  */
 const HEADERS_TO_SIGN = ['content-length', 'content-type', 'x-store-id'];
 
-/**
- * Canonicalizes a request for signature verification
- *
- * IMPORTANT: This must produce byte-for-byte identical output to the Go middleware's
- * canonicalizeRequest function or signature verification will fail.
- * Do not change the order of operations or formatting without testing against
- * real signatures produced by the middleware.
- */
-export function canonicalizeRequest(req: VerifiableRequest): string {
-  logger.info('Starting request canonicalization');
+/** An ECDSA P-256 signature as the platform sends it: raw r || s. */
+const P256_SIGNATURE_BYTES = 64;
 
-  // 1. HTTP Method (Uppercase)
-  const method = req.method.toUpperCase();
-  logger.debug({ method }, 'HTTP method processed');
+type Headers = VerifiableRequest['headers'];
 
-  // 2. URI Path with query parameters
-  let path = req.path || req.url || '/';
+function firstHeader(headers: Headers, name: string): string | undefined {
+  return headerValues(headers, name)[0];
+}
 
-  // Add query parameters if they exist
-  if (req.query && Object.keys(req.query).length > 0) {
-    const sortedEntries = Object.entries(req.query).sort(([a], [b]) =>
-      a.localeCompare(b),
-    );
-    const queryString = sortedEntries
-      .map(([key, value]) => `${key}=${value}`)
-      .join('&');
-    path = `${path}?${queryString}`;
-  }
-
-  logger.debug({ path }, 'Request path with query parameters');
-
-  // 3. Include headers in canonical form
-  const headerParts = [];
-
-  // Create map of allowed headers for quick lookup
-  const allowedHeaders: Record<string, boolean> = {};
-  for (const header of HEADERS_TO_SIGN) {
-    allowedHeaders[header] = true;
-  }
-
-  // Get all header keys and sort them
-  const headerKeys = Object.keys(req.headers).sort();
-
-  // Add headers in sorted order, but only those in the allow list
-  for (const key of headerKeys) {
-    const lowerKey = key.toLowerCase();
-
-    // Skip if not in allowed list or if it's a signature header
-    if (
-      !allowedHeaders[lowerKey] ||
-      lowerKey.startsWith('x-godaddy-signature')
-    ) {
+/** Every value of a header, matching its name in any case. */
+function headerValues(headers: Headers, name: string): string[] {
+  const values: string[] = [];
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() !== name) {
       continue;
     }
+    const value = headers[key];
+    for (const v of Array.isArray(value) ? value : [value]) {
+      if (v !== undefined && v !== null) {
+        values.push(String(v));
+      }
+    }
+  }
+  return values;
+}
 
-    const values = req.headers[key];
-    const headerValues = Array.isArray(values) ? values : [values];
+function isBytes(value: unknown): value is ArrayBufferLike | ArrayBufferView {
+  return ArrayBuffer.isView(value) || types.isAnyArrayBuffer(value);
+}
 
-    for (const value of headerValues) {
-      if (value !== undefined && value !== null) {
-        const headerLine = `${lowerKey}: ${value}`;
-        logger.debug({ headerLine }, 'Added header to canonical string');
-        headerParts.push(headerLine);
+function toBuffer(value: ArrayBufferLike | ArrayBufferView): Buffer {
+  if (ArrayBuffer.isView(value)) {
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  }
+  return Buffer.from(value);
+}
+
+/**
+ * True when the request headers say a body was sent. Node's rule: a request
+ * has a body when it carries Transfer-Encoding, or a Content-Length that
+ * isn't 0.
+ */
+function headersSayBody(headers: Headers): boolean {
+  if (firstHeader(headers, 'transfer-encoding') !== undefined) {
+    return true;
+  }
+  const length = firstHeader(headers, 'content-length');
+  return length !== undefined && Number(length.trim()) !== 0;
+}
+
+/** The empty `{}` Express 4's body-parser leaves when it parsed no body. */
+function isEmptyPlaceholder(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    Object.getPrototypeOf(body) === Object.prototype &&
+    Object.keys(body).length === 0
+  );
+}
+
+/**
+ * The body bytes to verify: the raw body as given (bytes, or a string as
+ * UTF-8). No body, or Express 4's `{}` placeholder, counts as empty when the
+ * headers say none was sent. Anything else, such as a parsed object, gives
+ * undefined: re-serializing it can differ from the signed bytes.
+ */
+export function rawRequestBody(req: VerifiableRequest): Buffer | undefined {
+  const { body } = req;
+  if (typeof body === 'string') {
+    return Buffer.from(body, 'utf8');
+  }
+  if (isBytes(body)) {
+    return toBuffer(body);
+  }
+  const nothingParsed =
+    body === undefined || body === null || isEmptyPlaceholder(body);
+  if (nothingParsed && !headersSayBody(req.headers)) {
+    return Buffer.alloc(0);
+  }
+  return undefined;
+}
+
+/** Percent-decodes like the platform's signer: `+` is a space, bad escapes stay. */
+function decodeQueryComponent(s: string): string {
+  const input = Buffer.from(s, 'utf8');
+  const out: number[] = [];
+  for (let i = 0; i < input.length; i++) {
+    const b = input[i];
+    if (b === 0x2b) {
+      out.push(0x20);
+    } else if (b === 0x25 && i + 2 < input.length) {
+      const hex = input.subarray(i + 1, i + 3).toString('latin1');
+      if (/^\+?[0-9a-fA-F]+$/.test(hex)) {
+        out.push(Number.parseInt(hex, 16));
+        i += 2;
+      } else {
+        out.push(b);
+      }
+    } else {
+      out.push(b);
+    }
+  }
+  return new TextDecoder().decode(Uint8Array.from(out));
+}
+
+function compareBytes(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+/** The raw query string of a URL (absolute or path-only), without `?` or a fragment. */
+function rawQuery(url: string | undefined): string | undefined {
+  if (!url) {
+    return undefined;
+  }
+  const start = url.indexOf('?');
+  if (start < 0) {
+    return undefined;
+  }
+  const end = url.indexOf('#', start);
+  return url.slice(start + 1, end < 0 ? undefined : end);
+}
+
+/**
+ * Query pairs sorted by key, first value per key. Read from the raw query in
+ * `req.url` when it has one, so framework parsing (arrays, nested keys)
+ * can't change them; otherwise from `req.query`.
+ */
+function sortedQueryPairs(req: VerifiableRequest): [string, string][] {
+  const pairs: [string, string][] = [];
+  const query = rawQuery(req.url);
+  if (query !== undefined) {
+    for (const part of query.split('&')) {
+      if (!part) {
+        continue;
+      }
+      const eq = part.indexOf('=');
+      const key = eq < 0 ? part : part.slice(0, eq);
+      const value = eq < 0 ? '' : part.slice(eq + 1);
+      pairs.push([decodeQueryComponent(key), decodeQueryComponent(value)]);
+    }
+  } else if (req.query) {
+    for (const [key, value] of Object.entries(req.query)) {
+      const first = Array.isArray(value) ? value[0] : value;
+      if (first !== undefined) {
+        pairs.push([key, String(first)]);
+      }
+    }
+  }
+  // A stable sort keeps the first value of a repeated key first.
+  pairs.sort(([a], [b]) => compareBytes(a, b));
+  return pairs.filter(([key], i) => i === 0 || pairs[i - 1][0] !== key);
+}
+
+/**
+ * The path of a URL as it was sent (not normalized or decoded), for an
+ * absolute URL or a path with a query. '/' when it has none.
+ */
+export function urlPath(url: string): string {
+  const path = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
+  const end = path.search(/[?#]/);
+  return (end < 0 ? path : path.slice(0, end)) || '/';
+}
+
+function requestPath(req: VerifiableRequest): string {
+  if (req.path) {
+    return req.path;
+  }
+  return req.url ? urlPath(req.url) : '/';
+}
+
+/**
+ * Builds the bytes the platform signs for a request:
+ *
+ * ```text
+ * {METHOD} {path}[?k=v&k2=v2 (decoded, sorted by key, first value per key)]\n
+ * {name}: {value}\n   for content-length, content-type, x-store-id when present
+ * [\n{body}]          only when the body is not empty
+ * ```
+ *
+ * `content-length` is the length of `body`, as signed, except for a GET or
+ * HEAD without a body, which is signed without one.
+ *
+ * @param body the raw body bytes (see rawRequestBody)
+ */
+export function canonicalizeRequest(
+  req: VerifiableRequest,
+  body: Uint8Array,
+): Buffer {
+  const method = req.method.toUpperCase();
+  let line = `${method} ${requestPath(req)}`;
+
+  const pairs = sortedQueryPairs(req);
+  if (pairs.length > 0) {
+    line += `?${pairs.map(([k, v]) => `${k}=${v}`).join('&')}`;
+  }
+
+  let text = `${line}\n`;
+  for (const name of HEADERS_TO_SIGN) {
+    if (
+      name === 'content-length' &&
+      (body.length > 0 || (method !== 'GET' && method !== 'HEAD'))
+    ) {
+      text += `content-length: ${body.length}\n`;
+      continue;
+    }
+    for (const value of headerValues(req.headers, name)) {
+      // The signer leaves out a value that isn't visible ASCII.
+      if (/^[\t\x20-\x7e]*$/.test(value)) {
+        text += `${name}: ${value}\n`;
       }
     }
   }
 
-  // Create canonical string with method, path, and headers
-  let canonicalString = `${method} ${path}\n${headerParts.join('\n')}\n`;
-
-  // Add request body if it exists
-  if (req.body && (req.headers['content-length'] || '0') !== '0') {
-    logger.debug('Adding request body to canonical string');
-    // Add an extra blank line before the body
-    canonicalString += '\n';
-
-    // Add the body to the canonical string
-    // Use raw body string if available (TanStack), otherwise stringify parsed body (Express)
-    // IMPORTANT: For signature verification to work, we need the exact bytes that were signed.
-    // TanStack middleware provides the raw body string directly for accurate verification.
-    // Express middleware provides parsed object from express.json(), which we re-stringify.
-    const bodyContent =
-      typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-    canonicalString += bodyContent;
-
-    logger.debug(
-      { bodyLength: bodyContent.length },
-      'Request body added to canonical string',
-    );
+  const head = Buffer.from(text, 'utf8');
+  if (body.length === 0) {
+    return head;
   }
-
-  console.log('==== START CANONICAL STRING ===');
-  console.log(canonicalString);
-  console.log('==== END CANONICAL STRING ===');
-  // logger.debug({ canonicalString }, "Generated canonical string");
-
-  return canonicalString;
+  return Buffer.concat([head, Buffer.from('\n'), body]);
 }
 
 /**
- * Verifies a signed action request
+ * Verifies a signed action request.
+ *
+ * The signature (ECDSA P-256 with SHA-256) covers the method, path, query,
+ * the content-length, content-type and x-store-id headers, and the exact body
+ * bytes. Pass the body as received (a Buffer, Uint8Array, ArrayBuffer or
+ * string); a parsed body is refused with RAW_BODY_REQUIRED.
+ *
+ * Signature version 1.0 does not sign `x-godaddy-signature-timestamp`, so its
+ * age is not checked: a captured request can be replayed. Use idempotency keys
+ * for writes.
  */
 export async function verifyAction(
   req: VerifiableRequest,
   options?: VerificationOptions,
 ): Promise<Result<void>> {
   try {
-    logger.info('Starting signature verification');
+    logger.debug('Starting signature verification');
 
-    // Get required headers
-    const signatureHeader = req.headers['x-godaddy-signature'];
-    const algorithmHeader = req.headers['x-godaddy-signature-algorithm'];
-    const versionHeader = req.headers['x-godaddy-signature-version'];
-    const timestampHeader = req.headers['x-godaddy-signature-timestamp'];
+    const signatureHeader = firstHeader(req.headers, 'x-godaddy-signature');
+    const algorithm = firstHeader(req.headers, 'x-godaddy-signature-algorithm');
+    const version = firstHeader(req.headers, 'x-godaddy-signature-version');
+    const timestamp = firstHeader(req.headers, 'x-godaddy-signature-timestamp');
 
-    logger.debug(
-      {
-        signature: signatureHeader,
-        algorithm: algorithmHeader,
-        version: versionHeader,
-        timestamp: timestampHeader,
-      },
-      'Retrieved signature headers',
-    );
-
-    // Check if required headers exist
     if (!signatureHeader) {
       logger.warn('Missing required signature header');
       return error(
@@ -158,7 +277,7 @@ export async function verifyAction(
       );
     }
 
-    if (!algorithmHeader) {
+    if (!algorithm) {
       logger.warn('Missing required algorithm header');
       return error(
         new MissingHeaderError({
@@ -167,7 +286,7 @@ export async function verifyAction(
       );
     }
 
-    if (!versionHeader) {
+    if (!version) {
       logger.warn('Missing required version header');
       return error(
         new MissingHeaderError({
@@ -176,7 +295,7 @@ export async function verifyAction(
       );
     }
 
-    if (!timestampHeader) {
+    if (!timestamp) {
       logger.warn('Missing required timestamp header');
       return error(
         new MissingHeaderError({
@@ -185,122 +304,61 @@ export async function verifyAction(
       );
     }
 
-    // Validate algorithm
-    const algorithm = Array.isArray(algorithmHeader)
-      ? algorithmHeader[0]
-      : (algorithmHeader as string);
-    logger.debug(
-      {
-        algorithm,
-        expected: VERIFICATION_CONSTANTS.SUPPORTED_ALGORITHM,
-      },
-      'Validating algorithm',
-    );
     if (algorithm !== VERIFICATION_CONSTANTS.SUPPORTED_ALGORITHM) {
-      logger.warn(
-        { algorithm, expected: VERIFICATION_CONSTANTS.SUPPORTED_ALGORITHM },
-        'Invalid algorithm',
-      );
+      logger.warn({ algorithm }, 'Unsupported signature algorithm');
       return error(new InvalidAlgorithmError({ algorithm }).toJSON());
     }
 
-    // Validate version
-    const version = Array.isArray(versionHeader)
-      ? versionHeader[0]
-      : (versionHeader as string);
-    logger.debug(
-      {
-        version,
-        expected: VERIFICATION_CONSTANTS.SUPPORTED_VERSION,
-      },
-      'Validating version',
-    );
+    // Version 1.0 does not sign the timestamp, so its age is not enforced
+    // (options.maxTimestampAgeSeconds has no effect): an unsigned timestamp
+    // can be rewritten along with a replayed request.
     if (version !== VERIFICATION_CONSTANTS.SUPPORTED_VERSION) {
-      logger.warn(
-        { version, expected: VERIFICATION_CONSTANTS.SUPPORTED_VERSION },
-        'Invalid version',
-      );
+      logger.warn({ version }, 'Unsupported signature version');
       return error(new InvalidVersionError({ version }).toJSON());
     }
 
-    // Validate timestamp
-    const timestamp = Array.isArray(timestampHeader)
-      ? timestampHeader[0]
-      : (timestampHeader as string);
-    const signatureTime = new Date(timestamp);
-    const now = new Date();
-    const maxAge =
-      options?.maxTimestampAgeSeconds ||
-      VERIFICATION_CONSTANTS.DEFAULT_MAX_TIMESTAMP_AGE_SECONDS;
-
-    const timeDiffSeconds = (now.getTime() - signatureTime.getTime()) / 1000;
-    logger.debug(
-      {
-        timestamp,
-        currentTime: now.toISOString(),
-        timeDiffSeconds,
-        maxAge,
-      },
-      'Validating timestamp',
-    );
-
-    if (timeDiffSeconds > maxAge) {
-      logger.warn(
-        { timestamp, timeDiffSeconds, maxAge },
-        'Signature timestamp expired',
-      );
-      return error(new ExpiredSignatureError({ timestamp, maxAge }).toJSON());
+    let publicKey: crypto.KeyObject;
+    try {
+      publicKey = loadPublicKey(options);
+    } catch (err) {
+      const reason =
+        err instanceof PublicKeyProblem
+          ? err.message
+          : 'The public key could not be read';
+      logger.error({ reason }, 'Public key cannot be used');
+      return error(new InvalidPublicKeyError({ reason }).toJSON());
     }
 
-    // Get the public key
-    const publicKeyBuffer = getPublicKeyBuffer(options);
-    logger.debug(
-      {
-        publicKeyLength: publicKeyBuffer.byteLength,
-      },
-      'Retrieved public key',
-    );
+    const body = rawRequestBody(req);
+    if (!body) {
+      logger.error(
+        'Raw request body unavailable; pass the body as received, not parsed',
+      );
+      return error(new RawBodyRequiredError().toJSON());
+    }
 
-    // Canonicalize the request
-    const canonicalString = canonicalizeRequest(req);
-    logger.debug({ canonicalString }, 'Generated canonical request string');
-    const canonicalStringBuffer = stringToArrayBuffer(canonicalString);
-    const signatureBuffer = base64ToArrayBuffer(signatureHeader as string);
+    const signature = Buffer.from(signatureHeader, 'base64');
+    const isValid =
+      signature.length === P256_SIGNATURE_BYTES &&
+      crypto.verify(
+        'sha256',
+        canonicalizeRequest(req, body),
+        { key: publicKey, dsaEncoding: 'ieee-p1363' },
+        signature,
+      );
 
-    // Try multiple verification methods
-    const publicKey = await crypto.subtle.importKey(
-      'spki',
-      publicKeyBuffer,
-      {
-        name: 'ECDSA',
-        namedCurve: 'P-256',
-      },
-      true,
-      ['verify'],
-    );
-
-    const isValid = await crypto.subtle.verify(
-      {
-        name: 'ECDSA',
-        hash: { name: 'SHA-256' },
-      },
-      publicKey,
-      signatureBuffer,
-      canonicalStringBuffer,
-    );
-
-    logger.info({ isValid }, 'Signature verification completed');
-
-    // Add more debugging suggestions if verification failed
     if (!isValid) {
       logger.warn('Signature verification failed');
       return error(new InvalidSignatureError().toJSON());
     }
 
-    logger.info('Signature verification successful');
+    logger.debug('Signature verification successful');
     return ok();
   } catch (err) {
-    logger.error({ err }, 'Error during signature verification');
+    logger.error(
+      { errName: err instanceof Error ? err.name : typeof err },
+      'Error during signature verification',
+    );
     return error(new InvalidSignatureError().toJSON());
   }
 }

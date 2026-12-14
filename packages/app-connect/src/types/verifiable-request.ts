@@ -19,10 +19,12 @@ export interface VerifiableRequest {
   headers: Record<string, string | string[] | undefined>;
 
   /**
-   * The request body, if any.
-   * - For Express middleware: pre-parsed object from express.json()
+   * The request body, if any, exactly as received: a Buffer, Uint8Array,
+   * ArrayBuffer or string. Action signatures are over the raw bytes, so
+   * verifyAction refuses a parsed object (RAW_BODY_REQUIRED).
+   * - For Express action middleware: req.rawBody (kept by an express.json() verify hook) or a Buffer req.body from express.raw()
    * - For TanStack middleware: raw string from request.text()
-   * - For Next.js: caller-provided (typically pre-parsed with request.json())
+   * - For Next.js: caller-provided (pass Buffer.from(await request.arrayBuffer()), not request.json())
    */
   body?: unknown;
 }

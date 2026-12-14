@@ -250,15 +250,15 @@ C. @godaddy/app-connect
   - Express middleware: createActionMiddleware(), createWebhookMiddleware()
   - Next.js exports under @godaddy/app-connect/next
 - Configuration:
-  - Action verification requires GODADDY_PUBLIC_KEY (base64-encoded SPKI P-256) via env or options.publicKey
+  - Action verification requires GODADDY_PUBLIC_KEY (P-256 only; base64 DER SPKI or PEM) via env or options.publicKey
   - Webhook verification uses GODADDY_WEBHOOK_SECRET via env or options.secret
 - Signature details:
   - Algorithm: ECDSA-P256-SHA256
   - Version: 1.0
-  - Timestamp max age defaults to 300s; configurable via options.maxTimestampAgeSeconds
-  - Canonicalization must match middleware exactly; headers to sign: content-length, content-type, x-store-id; never modify order logic without validating against real signatures
+  - Version 1.0 does not sign the timestamp header, so its age is not checked (options.maxTimestampAgeSeconds is deprecated and ignored); replay protection needs a signature version that signs it
+  - Canonicalization must match the platform's signer byte for byte; headers to sign: content-length, content-type, x-store-id; never modify order logic without validating against real signatures
 - Important files:
-  - src/utils/verification.ts (canonicalizeRequest, verifyAction)
+  - src/utils/verification.ts (canonicalizeRequest, verifyAction), src/utils/public-key.ts (PEM/DER P-256 key loading)
   - src/utils/webhook.ts (HMAC-based webhook verification for subscription flow)
   - src/errors/* and src/types/* define standardized errors and Result
   - src/express, src/next adapters
@@ -266,7 +266,7 @@ C. @godaddy/app-connect
   - dev/build/typecheck/test/test:watch/test:coverage/lint/check
 - Gotchas:
   - There are older webhook verification helpers also present in verification.ts; index exports use utils/webhook.ts—prefer those
-  - Uses WebCrypto (crypto.subtle); ensure Node 20+ (CI uses Node 24)
+  - Uses node:crypto (crypto.verify with IEEE P1363 signatures for actions); ensure Node 20+ (CI uses Node 24)
   - Ensure body, header case, and query order are preserved correctly when constructing VerifiableRequest
 
 D. @godaddy/react
@@ -354,9 +354,10 @@ CI guardrails
   - @godaddy/app-connect uses a local biome.json (v1 schema) and direct Biome scripts; keep consistent within that package or migrate to v2 if you standardize
 - @godaddy/app-connect canonicalization:
   - HEADERS_TO_SIGN is intentionally limited and ordered: [content-length, content-type, x-store-id]
-  - Query parameters are included and sorted lexicographically by key; preserve exact formatting
-  - Body inclusion depends on content-length; when present, use the original JSON string or JSON.stringify(req.body) consistently
-  - Any changes here must be validated against real signatures from the Go middleware
+  - Query parameters come from the raw query string in req.url (decoded, + as space), sorted by key in byte order, first value per key; req.query is only a fallback
+  - content-length is the raw body's own length (omitted for a GET or HEAD without a body); the body is appended after a blank line only when non-empty
+  - The body is always the raw bytes as received; a parsed body is refused (RAW_BODY_REQUIRED), never re-serialized with JSON.stringify
+  - Any changes here must be validated against real signatures from the platform's request signer
 - GraphQL typing in @godaddy/react:
   - tsconfig expects a schema.graphql; ensure it's present or update configuration; the plugin writes types to src/lib/godaddy/graphql-env.d.ts
 - Exports maps:
@@ -380,11 +381,12 @@ CI guardrails
 - GraphQL type errors in @godaddy/react:
   - Ensure schema.graphql exists at the configured path or adjust tsconfig plugin config
 - Signature verification failing in @godaddy/app-connect:
-  - Confirm GODADDY_PUBLIC_KEY is base64 SPKI P-256
+  - Confirm GODADDY_PUBLIC_KEY is a P-256 public key (base64 DER SPKI or PEM)
   - Check all required headers present:
     - x-godaddy-signature, x-godaddy-signature-algorithm, x-godaddy-signature-version, x-godaddy-signature-timestamp
-  - Validate algorithm/version values and timestamp age
-  - Inspect canonical string output; header order and content-length/body handling must match Go middleware exactly
+  - Validate algorithm/version values
+  - Confirm the raw body reaches verifyAction (req.rawBody or express.raw() for Express)
+  - Compare the canonical bytes in a test, never in logs: they contain the body; header order and content-length/body handling must match the platform's signer exactly
 
 
 9) Appendices
