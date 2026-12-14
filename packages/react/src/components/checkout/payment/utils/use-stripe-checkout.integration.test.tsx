@@ -957,6 +957,54 @@ describe('Stripe express verification', () => {
     }
   );
 
+  it.each([
+    ['sends the coupon code with its adjustments', ['SAVE15'], true],
+    ['omits codes when the wallet applied none', null, false],
+  ] as const)('%s', async (_, discountCodes, sendsCodes) => {
+    const calculatedAdjustments = {
+      lines: [
+        {
+          calculationLine: { id: 'line-a', type: 'SKU' },
+          totalDiscountAmount: { currencyCode: 'USD', value: 1500 },
+        },
+      ],
+      totalDiscountAmount: { currencyCode: 'USD', value: 1500 },
+    };
+    const { result } = renderHook(
+      () => useStripeCheckout({ mode: 'express' }),
+      { wrapper: Wrapper }
+    );
+
+    await act(async () => {
+      await result.current.handleSubmit({
+        ...expressData,
+        calculatedAdjustments,
+        discountCodes: discountCodes ? [...discountCodes] : null,
+      });
+    });
+
+    const input = mocks.confirmExpress.mock.calls[0]?.[0];
+    expect(input.calculatedAdjustments).toEqual(calculatedAdjustments);
+    if (sendsCodes) expect(input.discountCodes).toEqual(['SAVE15']);
+    else expect(input).not.toHaveProperty('discountCodes');
+  });
+
+  it('sends an empty code list without the adjustments they priced', async () => {
+    const { result } = renderHook(
+      () => useStripeCheckout({ mode: 'express' }),
+      { wrapper: Wrapper }
+    );
+
+    await act(async () => {
+      await result.current.handleSubmit({
+        ...expressData,
+        discountCodes: ['SAVE15'],
+      });
+    });
+
+    expect(mocks.confirmExpress.mock.calls[0]?.[0].discountCodes).toEqual([]);
+  });
+
   it('ignores secondary submissions throughout the challenge and final confirmation', async () => {
     mocks.confirmExpress.mockRejectedValueOnce(actionRequiredError());
     let completeChallenge!: (value: unknown) => void;

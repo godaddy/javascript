@@ -385,6 +385,9 @@ export const frFr = {
       'Essayez un autre montant de pourboire ou choisissez Aucun pourboire',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Les pourboires ne sont pas acceptés pour les paiements hors ligne',
+    DISCOUNT_MISMATCH:
+      'Les remises ont changé. Vérifiez votre commande et réessayez.',
+    TAX_MISMATCH: 'Les taxes ont changé. Vérifiez votre commande et réessayez.',
   },
   storefront: {
     product: 'Produit',

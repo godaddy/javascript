@@ -359,6 +359,10 @@ export const trTr = {
     TIP_CHARGE_FAILED: 'Farklı bir bahşiş tutarı deneyin veya Bahşiş Yok seçin',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Çevrimdışı ödemelerde bahşiş desteklenmiyor',
+    DISCOUNT_MISMATCH:
+      'İndirimler değişti. Siparişinizi gözden geçirip tekrar deneyin.',
+    TAX_MISMATCH:
+      'Vergiler değişti. Siparişinizi gözden geçirip tekrar deneyin.',
   },
   storefront: {
     product: 'Ürün',

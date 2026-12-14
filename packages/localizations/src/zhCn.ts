@@ -343,6 +343,8 @@ export const zhCn = {
     TIPS_NOT_ENABLED: '此订单不接受小费',
     TIP_CHARGE_FAILED: '请尝试其他小费金额或选择无小费',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT: '线下付款不支持小费',
+    DISCOUNT_MISMATCH: '折扣已更改。请检查您的订单后重试。',
+    TAX_MISMATCH: '税费已更改。请检查您的订单后重试。',
   },
   storefront: {
     product: '产品',

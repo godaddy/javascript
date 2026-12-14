@@ -358,6 +358,9 @@ export const enAu = {
     TIP_CHARGE_FAILED: 'Try a different tip amount, or choose No Tip',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Tips are not supported for offline payments',
+    DISCOUNT_MISMATCH:
+      'Discounts have changed. Review your order and try again.',
+    TAX_MISMATCH: 'Taxes have changed. Review your order and try again.',
   },
   storefront: {
     product: 'Product',

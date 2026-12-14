@@ -358,6 +358,9 @@ export const idId = {
     TIP_CHARGE_FAILED: 'Coba jumlah tip lain atau pilih Tanpa Tip',
     TIP_NOT_SUPPORTED_FOR_OFFLINE_PAYMENT:
       'Tip tidak didukung untuk pembayaran offline',
+    DISCOUNT_MISMATCH:
+      'Diskon telah berubah. Tinjau pesanan Anda dan coba lagi.',
+    TAX_MISMATCH: 'Pajak telah berubah. Tinjau pesanan Anda dan coba lagi.',
   },
   storefront: {
     product: 'Produk',
