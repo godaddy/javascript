@@ -1,5 +1,13 @@
 # @godaddy/react
 
+## 1.0.62
+
+### Patch Changes
+
+- 0e51a93: Send the express wallet's coupon code when fetching shipping rates and confirming, so checkout re-prices express discounts from the code. A wallet with no coupon sends an empty list, which clears a coupon saved in standard checkout. Add `DISCOUNT_MISMATCH` and `TAX_MISMATCH` messages.
+- Updated dependencies [0e51a93]
+  - @godaddy/localizations@1.0.17
+
 ## 1.0.61
 
 ### Patch Changes
