@@ -989,3 +989,87 @@ describe('packaged drawer', () => {
     expect(button).toHaveFocus();
   });
 });
+
+describe('cart line names match hosted checkout', () => {
+  // An app put the variant into `name`; hosted checkout shows the SKU label and the selected options instead.
+  function mockVariantCart({ sku }: { sku: () => Response }) {
+    localStorage.setItem(storageKey, 'cart-1');
+    const fn = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = new URL(String(input), 'https://host.test');
+      if (url.pathname.endsWith('/config')) return response({ cartScope: 's', currencyCode: 'USD' });
+      if (url.pathname.endsWith('/skus/sku-402e')) return sku();
+      return response({
+        cart: {
+          id: 'cart-1',
+          lineItems: [
+            {
+              id: 'line-1',
+              name: 'Model 402e — Size 46mm — Black',
+              quantity: 1,
+              skuId: 'sku-402e',
+              details: {
+                sku: 'W-402E-46-BLK',
+                selectedOptions: [
+                  { attribute: 'Size', values: ['46mm'] },
+                  { attribute: 'Color', values: ['Black'] },
+                ],
+              },
+              totals: { subTotal: { value: 19900, currencyCode: 'USD' } },
+            },
+          ],
+          totals: {
+            subTotal: { value: 19900, currencyCode: 'USD' },
+            total: { value: 19900, currencyCode: 'USD' },
+          },
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fn);
+    return fn;
+  }
+
+  const cartPage = (
+    <CartRoot>
+      <CartItems>
+        <CartItemRoot>
+          <CartItemName />
+          <CartItemOptions />
+        </CartItemRoot>
+      </CartItems>
+    </CartRoot>
+  );
+
+  it('shows the SKU label and the selected options, not the name the app sent', async () => {
+    const api = mockVariantCart({
+      sku: () => response({ sku: { id: 'sku-402e', code: 'W-402E-46-BLK', label: 'Model 402e' } }),
+    });
+    render(app(cartPage));
+    expect(await screen.findByRole('heading', { name: 'Model 402e' })).toBeInTheDocument();
+    expect(screen.queryByText(/Size 46mm — Black/)).not.toBeInTheDocument();
+    expect(document.querySelector('[data-commerce-part="cart-item-options"]')).toHaveTextContent(
+      'Size: 46mm · Color: Black',
+    );
+    const skuCall = api.mock.calls.find(([input]) => String(input).includes('/skus/'));
+    expect(new Headers(skuCall?.[1]?.headers).get('X-Commerce-Scope')).toBe('s');
+  });
+
+  it('keeps the line name when the SKU lookup fails', async () => {
+    mockVariantCart({ sku: () => response({ error: 'Not found' }, 404) });
+    render(app(cartPage));
+    expect(
+      await screen.findByRole('heading', { name: 'Model 402e — Size 46mm — Black' }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('[data-commerce-part="cart-item-options"]')).toHaveTextContent(
+      'Size: 46mm · Color: Black',
+    );
+  });
+
+  it('does not look up SKUs where no cart lines are shown', async () => {
+    const api = mockVariantCart({ sku: () => response({ sku: null }) });
+    render(app(<CartButton />));
+    await waitFor(() =>
+      expect(api.mock.calls.some(([input]) => String(input).includes('/cart/'))).toBe(true),
+    );
+    expect(api.mock.calls.some(([input]) => String(input).includes('/skus/'))).toBe(false);
+  });
+});
