@@ -56,7 +56,11 @@ export interface CartState {
   readonly loading: boolean;
 }
 
-/** Read the cart from anywhere inside `CommerceProvider`, for example to build a custom cart button. */
+/**
+ * Read the cart from anywhere inside `CommerceProvider`, for example to build a custom cart button. It looks up no
+ * SKUs, so `items[].name` is the line's own name. Cart parts inside `CartRoot` or `CartDrawerRoot` name lines from
+ * their catalog SKUs, as checkout does.
+ */
 export function useCart(): CartState {
   return useCartState(noSkus);
 }
@@ -79,10 +83,14 @@ export function useCartSkus(cart: CartOrder | null | undefined): ReadonlyMap<str
       retry: false,
       staleTime: 5 * 60 * 1000,
       queryKey: ['commerce', config.cartScope, 'sku', skuId],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
+      // The route is optional, so a failure is not an error: the line keeps its name.
+      queryFn: ({ signal }: { signal: AbortSignal }): Promise<SkuResult> =>
         request<SkuResult>(`/skus/${encodeURIComponent(skuId)}`, {
           signal,
           headers: { 'X-Commerce-Scope': config.cartScope },
+        }).catch((error: unknown) => {
+          if (signal.aborted) throw error;
+          return { sku: null };
         }),
     })),
     combine: (results): ReadonlyMap<string, LineItemNameSku> => {

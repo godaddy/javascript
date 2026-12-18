@@ -251,7 +251,9 @@ function getLineItemOrder(
 }
 
 /**
- * Maps order line items and SKUs to displayable items
+ * Maps order line items and SKUs to displayable items.
+ * The storefront cart names lines and lists options by the same rules (gd-commerce-storefront line-item-display.ts);
+ * storefront-cart-parity.test.ts fails if they drift apart.
  */
 export function mapSkusToItemsDisplay(
   orderItems?: DraftOrder['lineItems'],
