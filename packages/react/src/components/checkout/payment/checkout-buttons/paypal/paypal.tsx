@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useCheckoutContext } from '@/components/checkout/checkout';
 import { DeliveryMethods } from '@/components/checkout/delivery/delivery-methods';
+import { useDraftOrder } from '@/components/checkout/order/use-draft-order';
 import { useBuildPaymentRequest } from '@/components/checkout/payment/utils/use-build-payment-request';
 import {
   PaymentProvider,
@@ -14,6 +15,7 @@ import {
 } from '@/components/checkout/payment/utils/use-confirm-checkout';
 import { useFlushCheckoutSync } from '@/components/checkout/payment/utils/use-flush-checkout-sync';
 import { useIsPaymentDisabled } from '@/components/checkout/payment/utils/use-is-payment-disabled';
+import { isDigitalOnlyOrder } from '@/components/checkout/utils/fulfillment';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGoDaddyContext } from '@/godaddy-provider';
 import { GraphQLErrorWithCodes } from '@/lib/graphql-with-errors';
@@ -23,6 +25,7 @@ function PayPalButtonsWrapper() {
   const isPaymentDisabled = useIsPaymentDisabled();
   const form = useFormContext();
   const { buildPaymentRequestsFromOrder } = useBuildPaymentRequest();
+  const { data: draftOrder } = useDraftOrder();
   const confirmCheckout = useConfirmCheckout();
   const flushCheckoutSync = useFlushCheckoutSync();
   const [isPaypalDisabled, setIsPaypalDisabled] = useState<boolean>(false);
@@ -68,18 +71,26 @@ function PayPalButtonsWrapper() {
     const request = buildPaymentRequestsFromOrder(
       latestOrder ?? undefined
     ).payPalRequest;
+    // A digital-only cart has no delivery address, so PayPal must not be asked
+    // for one: it rejects a `shipping` block without a postal code
+    // (POSTAL_CODE_REQUIRED) and the button closes straight back to checkout.
+    // Uses the same order the request above was built from.
+    const omitShipping =
+      isPickup || isDigitalOnlyOrder((latestOrder ?? draftOrder)?.lineItems);
     const order = {
       ...request,
       purchase_units: request.purchase_units
         ? [
             {
               ...request.purchase_units[0],
-              ...(isPickup ? { shipping: undefined } : {}), // Remove shipping if pickup
+              ...(omitShipping ? { shipping: undefined } : {}), // Remove shipping if pickup or digital-only
             },
           ]
         : undefined,
       application_context: {
-        shipping_preference: isPickup ? 'NO_SHIPPING' : 'SET_PROVIDED_ADDRESS',
+        shipping_preference: omitShipping
+          ? 'NO_SHIPPING'
+          : 'SET_PROVIDED_ADDRESS',
       },
     };
     return await actions.order.create(order);

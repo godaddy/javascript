@@ -25,6 +25,7 @@ import {
   type CheckoutFormData,
   checkoutContext,
 } from '@/components/checkout/checkout';
+import { DeliveryMethods } from '@/components/checkout/delivery/delivery-methods';
 import { DraftOrderSyncProvider } from '@/components/checkout/order/draft-order-sync-provider';
 import { PayPalCheckoutButton } from '@/components/checkout/payment/checkout-buttons/paypal/paypal';
 import { GoDaddyProvider } from '@/godaddy-provider';
@@ -66,9 +67,22 @@ const PAYPAL_ORDER_ID = 'paypal-order-1';
 
 let form: UseFormReturn<CheckoutFormData> | undefined;
 
-function renderPayPalButton({ enableTips = true, tipAmount = 0 } = {}) {
+function renderPayPalButton({
+  enableTips = true,
+  tipAmount = 0,
+  digitalOnly = false,
+} = {}) {
   const session = buildCheckoutSession({ enableTips });
-  const draftOrder = buildDraftOrder();
+  const baseOrder = buildDraftOrder();
+  const draftOrder = digitalOnly
+    ? {
+        ...baseOrder,
+        lineItems: (baseOrder.lineItems ?? []).map(lineItem => ({
+          ...lineItem,
+          type: DeliveryMethods.DIGITAL,
+        })),
+      }
+    : baseOrder;
   mockGodaddyApi({ session, draftOrder });
   const queryClient = createTestQueryClient();
 
@@ -233,6 +247,50 @@ describe('PayPalCheckoutButton', () => {
 
     await waitFor(() => {
       expect(confirmInput()).toMatchObject({ tipAmount: 500 });
+    });
+  });
+
+  it('does not ask PayPal for a shipping address on a digital-only order', async () => {
+    // A `shipping` block without a postal code makes PayPal reject the order
+    // with POSTAL_CODE_REQUIRED, so the button closes straight back to checkout.
+    renderPayPalButton({ digitalOnly: true });
+    const createdOrders: Array<Record<string, unknown>> = [];
+
+    await act(async () => {
+      await getPayPalButtonsProps().createOrder?.(
+        {},
+        payPalActions(createdOrders)
+      );
+    });
+
+    const [order] = createdOrders;
+    const purchaseUnit = (
+      order.purchase_units as Array<Record<string, unknown>>
+    )[0];
+    expect(purchaseUnit.shipping).toBeUndefined();
+    expect(order.application_context).toEqual({
+      shipping_preference: 'NO_SHIPPING',
+    });
+  });
+
+  it('still sends the shipping address for an order with physical items', async () => {
+    renderPayPalButton({ digitalOnly: false });
+    const createdOrders: Array<Record<string, unknown>> = [];
+
+    await act(async () => {
+      await getPayPalButtonsProps().createOrder?.(
+        {},
+        payPalActions(createdOrders)
+      );
+    });
+
+    const [order] = createdOrders;
+    const purchaseUnit = (
+      order.purchase_units as Array<Record<string, unknown>>
+    )[0];
+    expect(purchaseUnit.shipping).toBeDefined();
+    expect(order.application_context).toEqual({
+      shipping_preference: 'SET_PROVIDED_ADDRESS',
     });
   });
 
