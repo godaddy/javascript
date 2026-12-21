@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router';
-import { type CartItemState, type CartState, useCart } from './cart-state';
+import { type CartItemState, type CartState, useCartSkus, useCartState } from './cart-state';
 import { buttonClass, errorActionClass, errorNoticeClass, secondaryButtonClass } from './class-names';
 import { CartDrawerRegistry, useCommerce, useCommerceData, useMessage, useMoney } from './commerce-provider';
 import {
@@ -77,7 +77,8 @@ function useCartInternal(part: string): CartInternal {
 function CartProvider({ children }: { children: ReactNode }): ReactElement {
   const commerce = useCommerce();
   const sample = useSampleCart();
-  const state = useCart();
+  // Lines are named from their SKUs, as checkout names them, only where the cart is shown.
+  const state = useCartState(useCartSkus(commerce.connection === 'ready' ? commerce.cart : null));
   const [action, setAction] = useState<string | null>(null);
   // Not memoized: the commerce context value is new on every provider render, so a memo would never hit.
   const locked: boolean = commerce.pending || commerce.hydrating || action !== null;

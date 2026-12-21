@@ -21,6 +21,7 @@ Server implementations can use GoDaddy Commerce APIs or their existing integrati
 | `GET /products?first=6&after=<cursor>` | Optional opaque cursor | `{ skuGroups: Connection<SKUGroup> }` |
 | `GET /products/:id` | URI-encoded product ID | `{ skuGroup: SKUGroup \| null }` |
 | `GET /products/:id?attributeValues=blue&attributeValues=large` | Repeated selected attribute **names**, not IDs | `{ skuGroup: SKUGroup \| null }` with matching SKU connection |
+| `GET /skus/:id` | URI-encoded SKU ID | `{ sku: { id, code, label } \| null }` |
 | `GET /cart/:id` | URI-encoded cart ID | `{ cart: CartOrder \| null }` |
 | `POST /cart` | `{ lineItems: [{ skuId, name, quantity, details?, metafields? }] }` | `{ cart: CartOrder }` |
 | `POST /cart/:id/items` | `{ skuId, name, quantity, details?, metafields? }` | `{ cart: CartOrder }` |
@@ -29,7 +30,7 @@ Server implementations can use GoDaddy Commerce APIs or their existing integrati
 | `POST /cart/:id/discounts` | `{ discountCodes: string[] }` | `{ cart: CartOrder }` |
 | `POST /checkout` | `{ draftOrderId, returnUrl, successUrl }` | `{ url: string }` |
 
-`/checkout` is required only when checkout is enabled. `/discounts` is needed if the host uses `applyDiscount`. The standard catalog/detail/cart flow uses the other routes. All product/cart IDs in request paths are encoded.
+`/checkout` is required only when checkout is enabled. `/discounts` is needed if the host uses `applyDiscount`. `/skus/:id` is optional: the cart calls it for each line that has a `details.sku` code and shows the SKU's `label`, as hosted checkout does. Without it, or when it fails, the cart shows the line's `name`. The standard catalog/detail/cart flow uses the other routes. All product/cart IDs in request paths are encoded.
 
 The companion `@godaddy/gd-commerce-server` filters `GET /products` to ACTIVE groups available on the server-configured channel. It returns 404 from `GET /products/:id` when the group is missing, inactive, or unavailable on that channel, including direct product links. Browser callers cannot override the configured channel. This browsing filter does not check product-channel eligibility for `GET /skus/:id`, cart creation, or item addition by SKU ID; hosts must enforce any required restrictions on those operations. See the [server package's channel visibility notes][server-channel-visibility] for stale-channel troubleshooting and upstream lookup costs.
 

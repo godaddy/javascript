@@ -29,7 +29,7 @@ import {
   CartTitle,
   useCartItem,
 } from './cart-parts';
-import { useCart } from './cart-state';
+import { type CartState, useCart, useCartSkus, useCartState } from './cart-state';
 import { Catalog, CatalogProducts, CatalogRoot } from './catalog';
 import { CommerceProvider, type CommerceProviderProps, useCommerce } from './commerce-provider';
 import { CommerceStorefront } from './commerce-storefront';
@@ -987,5 +987,113 @@ describe('packaged drawer', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Continue shopping' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(button).toHaveFocus();
+  });
+});
+
+describe('cart line names match hosted checkout', () => {
+  // An app put the variant into `name`; hosted checkout shows the SKU label and the selected options instead.
+  function mockVariantCart({ sku }: { sku: () => Response }) {
+    localStorage.setItem(storageKey, 'cart-1');
+    const fn = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = new URL(String(input), 'https://host.test');
+      if (url.pathname.endsWith('/config')) return response({ cartScope: 's', currencyCode: 'USD' });
+      if (url.pathname.endsWith('/skus/sku-402e')) return sku();
+      return response({
+        cart: {
+          id: 'cart-1',
+          lineItems: [
+            {
+              id: 'line-1',
+              name: 'Model 402e — Size 46mm — Black',
+              quantity: 1,
+              skuId: 'sku-402e',
+              details: {
+                sku: 'W-402E-46-BLK',
+                selectedOptions: [
+                  { attribute: 'Size', values: ['46mm'] },
+                  { attribute: 'Color', values: ['Black'] },
+                ],
+              },
+              totals: { subTotal: { value: 19900, currencyCode: 'USD' } },
+            },
+          ],
+          totals: {
+            subTotal: { value: 19900, currencyCode: 'USD' },
+            total: { value: 19900, currencyCode: 'USD' },
+          },
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fn);
+    return fn;
+  }
+
+  const cartPage = (
+    <CartRoot>
+      <CartItems>
+        <CartItemRoot>
+          <CartItemName />
+          <CartItemOptions />
+        </CartItemRoot>
+      </CartItems>
+    </CartRoot>
+  );
+
+  it('shows the SKU label and the selected options, not the name the app sent', async () => {
+    const api = mockVariantCart({
+      sku: () => response({ sku: { id: 'sku-402e', code: 'W-402E-46-BLK', label: 'Model 402e' } }),
+    });
+    render(app(cartPage));
+    expect(await screen.findByRole('heading', { name: 'Model 402e' })).toBeInTheDocument();
+    expect(screen.queryByText(/Size 46mm — Black/)).not.toBeInTheDocument();
+    expect(document.querySelector('[data-commerce-part="cart-item-options"]')).toHaveTextContent(
+      'Size: 46mm · Color: Black',
+    );
+    const skuCall = api.mock.calls.find(([input]) => String(input).includes('/skus/'));
+    expect(new Headers(skuCall?.[1]?.headers).get('X-Commerce-Scope')).toBe('s');
+  });
+
+  it.each([404, 500])('keeps the line name when the SKU lookup returns %i', async (status) => {
+    mockVariantCart({ sku: () => response({ error: 'Failed' }, status) });
+    render(app(cartPage));
+    expect(
+      await screen.findByRole('heading', { name: 'Model 402e — Size 46mm — Black' }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('[data-commerce-part="cart-item-options"]')).toHaveTextContent(
+      'Size: 46mm · Color: Black',
+    );
+  });
+
+  it('keeps the same cart state across renders once the SKUs are in', async () => {
+    mockVariantCart({
+      sku: () => response({ sku: { id: 'sku-402e', code: 'W-402E-46-BLK', label: 'Model 402e' } }),
+    });
+    const seen: CartState[] = [];
+    function Probe(): ReactElement {
+      const { cart } = useCommerce();
+      const [, setTick] = useState(0);
+      const state = useCartState(useCartSkus(cart));
+      seen.push(state);
+      return (
+        <button type='button' onClick={() => setTick((tick) => tick + 1)}>
+          {state.items[0]?.name ?? 'none'}
+        </button>
+      );
+    }
+    render(app(<Probe />));
+    const button = await screen.findByRole('button', { name: 'Model 402e' });
+    const before = seen.at(-1);
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(seen.at(-1)).toBe(before);
+  });
+
+  it('does not look up SKUs where no cart lines are shown', async () => {
+    const api = mockVariantCart({ sku: () => response({ sku: null }) });
+    render(app(<CartButton />));
+    await waitFor(() =>
+      expect(api.mock.calls.some(([input]) => String(input).includes('/cart/'))).toBe(true),
+    );
+    expect(api.mock.calls.some(([input]) => String(input).includes('/skus/'))).toBe(false);
   });
 });
