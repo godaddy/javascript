@@ -94,7 +94,8 @@ vi.mock(
 
 function Wrapper({ children }: { children: React.ReactNode }) {
   const form = useForm<CheckoutFormData>({
-    defaultValues: { deliveryMethod: 'PURCHASE' } as CheckoutFormData,
+    // Only SHIP orders send PayPal a shipping address.
+    defaultValues: { deliveryMethod: 'SHIP' } as CheckoutFormData,
   });
   const queryClient = React.useMemo(() => new QueryClient(), []);
 

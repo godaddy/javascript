@@ -70,16 +70,25 @@ let form: UseFormReturn<CheckoutFormData> | undefined;
 function renderPayPalButton({
   enableTips = true,
   tipAmount = 0,
-  digitalOnly = false,
+  deliveryMethod,
+  lineItemTypes = [],
+}: {
+  enableTips?: boolean;
+  tipAmount?: number;
+  deliveryMethod?: DeliveryMethods;
+  // Overrides each line item's `type`, e.g. DIGITAL, to build a mixed cart.
+  lineItemTypes?: string[];
 } = {}) {
   const session = buildCheckoutSession({ enableTips });
   const baseOrder = buildDraftOrder();
-  const draftOrder = digitalOnly
+  const [baseLineItem] = baseOrder.lineItems ?? [];
+  const draftOrder = lineItemTypes.length
     ? {
         ...baseOrder,
-        lineItems: (baseOrder.lineItems ?? []).map(lineItem => ({
-          ...lineItem,
-          type: DeliveryMethods.DIGITAL,
+        lineItems: lineItemTypes.map((type, index) => ({
+          ...baseLineItem,
+          id: `line-item-${index + 1}`,
+          type,
         })),
       }
     : baseOrder;
@@ -88,7 +97,7 @@ function renderPayPalButton({
 
   function Harness() {
     const methods = useForm<CheckoutFormData>({
-      defaultValues: { tipAmount } as CheckoutFormData,
+      defaultValues: { tipAmount, deliveryMethod } as CheckoutFormData,
     });
     form = methods;
 
@@ -250,47 +259,71 @@ describe('PayPalCheckoutButton', () => {
     });
   });
 
-  it('does not ask PayPal for a shipping address on a digital-only order', async () => {
-    // A `shipping` block without a postal code makes PayPal reject the order
-    // with POSTAL_CODE_REQUIRED, so the button closes straight back to checkout.
-    renderPayPalButton({ digitalOnly: true });
-    const createdOrders: Array<Record<string, unknown>> = [];
+  describe('shipping address', () => {
+    async function createPayPalOrder(
+      options: Parameters<typeof renderPayPalButton>[0]
+    ) {
+      renderPayPalButton(options);
+      const createdOrders: Array<Record<string, unknown>> = [];
 
-    await act(async () => {
-      await getPayPalButtonsProps().createOrder?.(
-        {},
-        payPalActions(createdOrders)
-      );
+      await act(async () => {
+        await getPayPalButtonsProps().createOrder?.(
+          {},
+          payPalActions(createdOrders)
+        );
+      });
+
+      const [order] = createdOrders;
+      const [purchaseUnit] = order.purchase_units as Array<
+        Record<string, unknown>
+      >;
+      return { order, purchaseUnit };
+    }
+
+    it('sends the shipping address for a SHIP order', async () => {
+      const { order, purchaseUnit } = await createPayPalOrder({
+        deliveryMethod: DeliveryMethods.SHIP,
+      });
+
+      expect(purchaseUnit.shipping).toBeDefined();
+      expect(order.application_context).toEqual({
+        shipping_preference: 'SET_PROVIDED_ADDRESS',
+      });
     });
 
-    const [order] = createdOrders;
-    const purchaseUnit = (
-      order.purchase_units as Array<Record<string, unknown>>
-    )[0];
-    expect(purchaseUnit.shipping).toBeUndefined();
-    expect(order.application_context).toEqual({
-      shipping_preference: 'NO_SHIPPING',
-    });
-  });
+    it('sends the shipping address for a mixed digital and physical cart', async () => {
+      // The form selects SHIP when any item needs delivery, so the digital
+      // item must not suppress the address the physical one needs.
+      const { order, purchaseUnit } = await createPayPalOrder({
+        deliveryMethod: DeliveryMethods.SHIP,
+        lineItemTypes: [DeliveryMethods.DIGITAL, 'SKU'],
+      });
 
-  it('still sends the shipping address for an order with physical items', async () => {
-    renderPayPalButton({ digitalOnly: false });
-    const createdOrders: Array<Record<string, unknown>> = [];
-
-    await act(async () => {
-      await getPayPalButtonsProps().createOrder?.(
-        {},
-        payPalActions(createdOrders)
-      );
+      expect(purchaseUnit.shipping).toBeDefined();
+      expect(order.application_context).toEqual({
+        shipping_preference: 'SET_PROVIDED_ADDRESS',
+      });
     });
 
-    const [order] = createdOrders;
-    const purchaseUnit = (
-      order.purchase_units as Array<Record<string, unknown>>
-    )[0];
-    expect(purchaseUnit.shipping).toBeDefined();
-    expect(order.application_context).toEqual({
-      shipping_preference: 'SET_PROVIDED_ADDRESS',
+    // Without a postal code PayPal rejects the order with POSTAL_CODE_REQUIRED
+    // and the button closes straight back to checkout.
+    it.each([
+      DeliveryMethods.DIGITAL,
+      DeliveryMethods.PICKUP,
+      DeliveryMethods.PURCHASE,
+    ])('does not ask PayPal for a shipping address on a %s order', async deliveryMethod => {
+      const { order, purchaseUnit } = await createPayPalOrder({
+        deliveryMethod,
+        lineItemTypes:
+          deliveryMethod === DeliveryMethods.DIGITAL
+            ? [DeliveryMethods.DIGITAL]
+            : [],
+      });
+
+      expect(purchaseUnit.shipping).toBeUndefined();
+      expect(order.application_context).toEqual({
+        shipping_preference: 'NO_SHIPPING',
+      });
     });
   });
 
