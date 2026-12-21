@@ -29,7 +29,7 @@ import {
   CartTitle,
   useCartItem,
 } from './cart-parts';
-import { useCart } from './cart-state';
+import { type CartState, useCart, useCartSkus, useCartState } from './cart-state';
 import { Catalog, CatalogProducts, CatalogRoot } from './catalog';
 import { CommerceProvider, type CommerceProviderProps, useCommerce } from './commerce-provider';
 import { CommerceStorefront } from './commerce-storefront';
@@ -1053,8 +1053,8 @@ describe('cart line names match hosted checkout', () => {
     expect(new Headers(skuCall?.[1]?.headers).get('X-Commerce-Scope')).toBe('s');
   });
 
-  it('keeps the line name when the SKU lookup fails', async () => {
-    mockVariantCart({ sku: () => response({ error: 'Not found' }, 404) });
+  it.each([404, 500])('keeps the line name when the SKU lookup returns %i', async (status) => {
+    mockVariantCart({ sku: () => response({ error: 'Failed' }, status) });
     render(app(cartPage));
     expect(
       await screen.findByRole('heading', { name: 'Model 402e — Size 46mm — Black' }),
@@ -1062,6 +1062,30 @@ describe('cart line names match hosted checkout', () => {
     expect(document.querySelector('[data-commerce-part="cart-item-options"]')).toHaveTextContent(
       'Size: 46mm · Color: Black',
     );
+  });
+
+  it('keeps the same cart state across renders once the SKUs are in', async () => {
+    mockVariantCart({
+      sku: () => response({ sku: { id: 'sku-402e', code: 'W-402E-46-BLK', label: 'Model 402e' } }),
+    });
+    const seen: CartState[] = [];
+    function Probe(): ReactElement {
+      const { cart } = useCommerce();
+      const [, setTick] = useState(0);
+      const state = useCartState(useCartSkus(cart));
+      seen.push(state);
+      return (
+        <button type='button' onClick={() => setTick((tick) => tick + 1)}>
+          {state.items[0]?.name ?? 'none'}
+        </button>
+      );
+    }
+    render(app(<Probe />));
+    const button = await screen.findByRole('button', { name: 'Model 402e' });
+    const before = seen.at(-1);
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(seen.at(-1)).toBe(before);
   });
 
   it('does not look up SKUs where no cart lines are shown', async () => {

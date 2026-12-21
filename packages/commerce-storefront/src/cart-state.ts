@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
-import { useMemo } from 'react';
-import { request } from './api';
+import { useCallback, useMemo } from 'react';
+import { ApiError, request } from './api';
 import type { CartOrder } from './cart-model';
 import type { SkuResult } from './catalog-model';
 import { useCommerce, useMessage } from './commerce-provider';
@@ -65,47 +65,59 @@ export function useCart(): CartState {
   return useCartState(noSkus);
 }
 
-const noSkus: ReadonlyMap<string, LineItemNameSku> = new Map();
+/** Catalog SKUs by SKU ID. A plain object, so React Query can keep the same one while nothing changed. */
+export type CartSkus = Readonly<Record<string, LineItemNameSku>>;
+
+const noSkus: CartSkus = {};
 
 /**
  * Looks up the catalog SKU of each cart line that names one, so the cart can name lines as checkout does. A failed or
  * unsupported lookup leaves the line's own name. Used only where cart lines are shown, so a cart button costs nothing.
  */
-export function useCartSkus(cart: CartOrder | null | undefined): ReadonlyMap<string, LineItemNameSku> {
+export function useCartSkus(cart: CartOrder | null | undefined): CartSkus {
   const { config } = useCommerce();
   const skuIds: string[] = [
     ...new Set(
       (cart?.lineItems ?? []).flatMap((line) => (line.skuId && line.details?.sku ? [line.skuId] : [])),
     ),
   ].sort();
+  const key: string = skuIds.join('\n');
+  // Stable while the SKU IDs are, so React Query reuses the result instead of rebuilding it on every render.
+  const combine = useCallback(
+    (results: { data?: SkuResult }[]): CartSkus => {
+      const ids: string[] = key ? key.split('\n') : [];
+      const skus: Record<string, LineItemNameSku> = {};
+      results.forEach((result, index) => {
+        const sku = result.data?.sku;
+        if (sku) skus[ids[index]] = { code: sku.code ?? null, label: sku.label ?? null };
+      });
+      return skus;
+    },
+    [key],
+  );
   return useQueries({
     queries: skuIds.map((skuId) => ({
       retry: false,
       staleTime: 5 * 60 * 1000,
       queryKey: ['commerce', config.cartScope, 'sku', skuId],
-      // The route is optional, so a failure is not an error: the line keeps its name.
       queryFn: ({ signal }: { signal: AbortSignal }): Promise<SkuResult> =>
         request<SkuResult>(`/skus/${encodeURIComponent(skuId)}`, {
           signal,
           headers: { 'X-Commerce-Scope': config.cartScope },
         }).catch((error: unknown) => {
-          if (signal.aborted) throw error;
-          return { sku: null };
+          // A missing SKU or route (the route is optional) is an answer and is cached. Other failures, such as a 5xx
+          // or a timeout, stay failed, so the next time the cart is shown it asks again. Either way the line keeps
+          // its name.
+          if (error instanceof ApiError && error.status === 404) return { sku: null };
+          throw error;
         }),
     })),
-    combine: (results): ReadonlyMap<string, LineItemNameSku> => {
-      const skus = new Map<string, LineItemNameSku>();
-      results.forEach((result, index) => {
-        const sku = result.data?.sku;
-        if (sku) skus.set(skuIds[index], sku);
-      });
-      return skus;
-    },
+    combine,
   });
 }
 
 /** `useCart`, with lines named from their catalog SKUs where `skus` has them. */
-export function useCartState(skus: ReadonlyMap<string, LineItemNameSku>): CartState {
+export function useCartState(skus: CartSkus): CartState {
   const { cart, config, connection, hydrating, locale } = useCommerce();
   const text = useMessage();
   const sample = useSampleCart();
@@ -139,7 +151,7 @@ export function useCartState(skus: ReadonlyMap<string, LineItemNameSku>): CartSt
         const itemCurrency = item.totals?.subTotal?.currencyCode ?? currency;
         return {
           id: item.id ?? '',
-          name: getLineItemName(item, item.skuId ? skus.get(item.skuId) : null),
+          name: getLineItemName(item, item.skuId ? skus[item.skuId] : null),
           quantity: item.quantity ?? 0,
           imageUrl: item.details?.productAssetUrl || null,
           options: [
