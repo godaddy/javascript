@@ -27,7 +27,6 @@ function PayPalButtonsWrapper() {
   const flushCheckoutSync = useFlushCheckoutSync();
   const [isPaypalDisabled, setIsPaypalDisabled] = useState<boolean>(false);
   const deliveryMethod = form.watch('deliveryMethod');
-  const isPickup = deliveryMethod === DeliveryMethods.PICKUP;
   const [{ isResolved, isPending }] = usePayPalScriptReducer();
   // PayPal's popup can stay open while the tip changes underneath, so confirm
   // sends the tip `createOrder` submitted rather than the current form value.
@@ -68,18 +67,25 @@ function PayPalButtonsWrapper() {
     const request = buildPaymentRequestsFromOrder(
       latestOrder ?? undefined
     ).payPalRequest;
+    // Only SHIP orders have a delivery address. Pickup, digital-only and
+    // payment-only (PURCHASE) checkouts must not send PayPal a `shipping`
+    // block: without a postal code it rejects the order (POSTAL_CODE_REQUIRED)
+    // and the button closes straight back to checkout.
+    const omitShipping = deliveryMethod !== DeliveryMethods.SHIP;
     const order = {
       ...request,
       purchase_units: request.purchase_units
         ? [
             {
               ...request.purchase_units[0],
-              ...(isPickup ? { shipping: undefined } : {}), // Remove shipping if pickup
+              ...(omitShipping ? { shipping: undefined } : {}), // Remove shipping unless this is a SHIP order
             },
           ]
         : undefined,
       application_context: {
-        shipping_preference: isPickup ? 'NO_SHIPPING' : 'SET_PROVIDED_ADDRESS',
+        shipping_preference: omitShipping
+          ? 'NO_SHIPPING'
+          : 'SET_PROVIDED_ADDRESS',
       },
     };
     return await actions.order.create(order);

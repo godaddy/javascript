@@ -25,6 +25,7 @@ import {
   type CheckoutFormData,
   checkoutContext,
 } from '@/components/checkout/checkout';
+import { DeliveryMethods } from '@/components/checkout/delivery/delivery-methods';
 import { DraftOrderSyncProvider } from '@/components/checkout/order/draft-order-sync-provider';
 import { PayPalCheckoutButton } from '@/components/checkout/payment/checkout-buttons/paypal/paypal';
 import { GoDaddyProvider } from '@/godaddy-provider';
@@ -66,15 +67,37 @@ const PAYPAL_ORDER_ID = 'paypal-order-1';
 
 let form: UseFormReturn<CheckoutFormData> | undefined;
 
-function renderPayPalButton({ enableTips = true, tipAmount = 0 } = {}) {
+function renderPayPalButton({
+  enableTips = true,
+  tipAmount = 0,
+  deliveryMethod,
+  lineItemTypes = [],
+}: {
+  enableTips?: boolean;
+  tipAmount?: number;
+  deliveryMethod?: DeliveryMethods;
+  // Overrides each line item's `type`, e.g. DIGITAL, to build a mixed cart.
+  lineItemTypes?: string[];
+} = {}) {
   const session = buildCheckoutSession({ enableTips });
-  const draftOrder = buildDraftOrder();
+  const baseOrder = buildDraftOrder();
+  const [baseLineItem] = baseOrder.lineItems ?? [];
+  const draftOrder = lineItemTypes.length
+    ? {
+        ...baseOrder,
+        lineItems: lineItemTypes.map((type, index) => ({
+          ...baseLineItem,
+          id: `line-item-${index + 1}`,
+          type,
+        })),
+      }
+    : baseOrder;
   mockGodaddyApi({ session, draftOrder });
   const queryClient = createTestQueryClient();
 
   function Harness() {
     const methods = useForm<CheckoutFormData>({
-      defaultValues: { tipAmount } as CheckoutFormData,
+      defaultValues: { tipAmount, deliveryMethod } as CheckoutFormData,
     });
     form = methods;
 
@@ -233,6 +256,74 @@ describe('PayPalCheckoutButton', () => {
 
     await waitFor(() => {
       expect(confirmInput()).toMatchObject({ tipAmount: 500 });
+    });
+  });
+
+  describe('shipping address', () => {
+    async function createPayPalOrder(
+      options: Parameters<typeof renderPayPalButton>[0]
+    ) {
+      renderPayPalButton(options);
+      const createdOrders: Array<Record<string, unknown>> = [];
+
+      await act(async () => {
+        await getPayPalButtonsProps().createOrder?.(
+          {},
+          payPalActions(createdOrders)
+        );
+      });
+
+      const [order] = createdOrders;
+      const [purchaseUnit] = order.purchase_units as Array<
+        Record<string, unknown>
+      >;
+      return { order, purchaseUnit };
+    }
+
+    it('sends the shipping address for a SHIP order', async () => {
+      const { order, purchaseUnit } = await createPayPalOrder({
+        deliveryMethod: DeliveryMethods.SHIP,
+      });
+
+      expect(purchaseUnit.shipping).toBeDefined();
+      expect(order.application_context).toEqual({
+        shipping_preference: 'SET_PROVIDED_ADDRESS',
+      });
+    });
+
+    it('sends the shipping address for a mixed digital and physical cart', async () => {
+      // The form selects SHIP when any item needs delivery, so the digital
+      // item must not suppress the address the physical one needs.
+      const { order, purchaseUnit } = await createPayPalOrder({
+        deliveryMethod: DeliveryMethods.SHIP,
+        lineItemTypes: [DeliveryMethods.DIGITAL, 'SKU'],
+      });
+
+      expect(purchaseUnit.shipping).toBeDefined();
+      expect(order.application_context).toEqual({
+        shipping_preference: 'SET_PROVIDED_ADDRESS',
+      });
+    });
+
+    // Without a postal code PayPal rejects the order with POSTAL_CODE_REQUIRED
+    // and the button closes straight back to checkout.
+    it.each([
+      DeliveryMethods.DIGITAL,
+      DeliveryMethods.PICKUP,
+      DeliveryMethods.PURCHASE,
+    ])('does not ask PayPal for a shipping address on a %s order', async deliveryMethod => {
+      const { order, purchaseUnit } = await createPayPalOrder({
+        deliveryMethod,
+        lineItemTypes:
+          deliveryMethod === DeliveryMethods.DIGITAL
+            ? [DeliveryMethods.DIGITAL]
+            : [],
+      });
+
+      expect(purchaseUnit.shipping).toBeUndefined();
+      expect(order.application_context).toEqual({
+        shipping_preference: 'NO_SHIPPING',
+      });
     });
   });
 
