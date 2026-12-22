@@ -1,5 +1,10 @@
-import { useMemo } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
+import { ApiError, request } from './api';
+import type { CartOrder } from './cart-model';
+import type { SkuResult } from './catalog-model';
 import { useCommerce, useMessage } from './commerce-provider';
+import { getLineItemName, getLineItemOptions, type LineItemNameSku } from './line-item-display';
 import { type SampleProduct, sampleCurrency, useSampleCart } from './sample-cart';
 
 // A dedicated formatter cache for signed addon-cost adjustments, separate from `api.ts`'s
@@ -51,8 +56,68 @@ export interface CartState {
   readonly loading: boolean;
 }
 
-/** Read the cart from anywhere inside `CommerceProvider`, for example to build a custom cart button. */
+/**
+ * Read the cart from anywhere inside `CommerceProvider`, for example to build a custom cart button. It looks up no
+ * SKUs, so `items[].name` is the line's own name. Cart parts inside `CartRoot` or `CartDrawerRoot` name lines from
+ * their catalog SKUs, as checkout does.
+ */
 export function useCart(): CartState {
+  return useCartState(noSkus);
+}
+
+/** Catalog SKUs by SKU ID. A plain object, so React Query can keep the same one while nothing changed. */
+export type CartSkus = Readonly<Record<string, LineItemNameSku>>;
+
+const noSkus: CartSkus = {};
+
+/**
+ * Looks up the catalog SKU of each cart line that names one, so the cart can name lines as checkout does. A failed or
+ * unsupported lookup leaves the line's own name. Used only where cart lines are shown, so a cart button costs nothing.
+ */
+export function useCartSkus(cart: CartOrder | null | undefined): CartSkus {
+  const { config } = useCommerce();
+  const skuIds: string[] = [
+    ...new Set(
+      (cart?.lineItems ?? []).flatMap((line) => (line.skuId && line.details?.sku ? [line.skuId] : [])),
+    ),
+  ].sort();
+  const key: string = skuIds.join('\n');
+  // Stable while the SKU IDs are, so React Query reuses the result instead of rebuilding it on every render.
+  const combine = useCallback(
+    (results: { data?: SkuResult }[]): CartSkus => {
+      const ids: string[] = key ? key.split('\n') : [];
+      const skus: Record<string, LineItemNameSku> = {};
+      results.forEach((result, index) => {
+        const sku = result.data?.sku;
+        if (sku) skus[ids[index]] = { code: sku.code ?? null, label: sku.label ?? null };
+      });
+      return skus;
+    },
+    [key],
+  );
+  return useQueries({
+    queries: skuIds.map((skuId) => ({
+      retry: false,
+      staleTime: 5 * 60 * 1000,
+      queryKey: ['commerce', config.cartScope, 'sku', skuId],
+      queryFn: ({ signal }: { signal: AbortSignal }): Promise<SkuResult> =>
+        request<SkuResult>(`/skus/${encodeURIComponent(skuId)}`, {
+          signal,
+          headers: { 'X-Commerce-Scope': config.cartScope },
+        }).catch((error: unknown) => {
+          // A missing SKU or route (the route is optional) is an answer and is cached. Other failures, such as a 5xx
+          // or a timeout, stay failed, so the next time the cart is shown it asks again. Either way the line keeps
+          // its name.
+          if (error instanceof ApiError && error.status === 404) return { sku: null };
+          throw error;
+        }),
+    })),
+    combine,
+  });
+}
+
+/** `useCart`, with lines named from their catalog SKUs where `skus` has them. */
+export function useCartState(skus: CartSkus): CartState {
   const { cart, config, connection, hydrating, locale } = useCommerce();
   const text = useMessage();
   const sample = useSampleCart();
@@ -86,14 +151,11 @@ export function useCart(): CartState {
         const itemCurrency = item.totals?.subTotal?.currencyCode ?? currency;
         return {
           id: item.id ?? '',
-          name: item.name ?? '',
+          name: getLineItemName(item, item.skuId ? skus[item.skuId] : null),
           quantity: item.quantity ?? 0,
           imageUrl: item.details?.productAssetUrl || null,
           options: [
-            ...(item.details?.selectedOptions ?? []).map((option) => ({
-              attribute: option.attribute ?? '',
-              values: option.values ?? [],
-            })),
+            ...getLineItemOptions(item),
             ...(item.details?.selectedAddons ?? []).map((addon) => ({
               attribute: addon.attribute ?? '',
               // A value without a name has nothing to show; skip it rather than render a blank entry.
@@ -118,5 +180,5 @@ export function useCart(): CartState {
       isSample,
       loading: hydrating,
     };
-  }, [cart, config.currencyCode, hydrating, isSample, locale, sampleItems, text]);
+  }, [cart, config.currencyCode, hydrating, isSample, locale, sampleItems, skus, text]);
 }
