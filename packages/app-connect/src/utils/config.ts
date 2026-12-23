@@ -5,14 +5,18 @@ import { base64ToArrayBuffer } from './strings';
  */
 export interface VerificationOptions {
   /**
-   * The public key to use for verification.
-   * If not provided, it will be read from the GODADDY_PUBLIC_KEY environment variable.
+   * The ECDSA P-256 public key to use for verification: a PEM
+   * `-----BEGIN PUBLIC KEY-----` block (escaped `\n` newlines are accepted) or
+   * base64 DER (SPKI). Other key types and curves are refused. If not
+   * provided, it will be read from the GODADDY_PUBLIC_KEY environment variable.
    */
   publicKey?: string;
 
   /**
-   * The maximum age of a signature timestamp in seconds.
-   * Default is 300 seconds (5 minutes).
+   * @deprecated Has no effect. Signature version 1.0 does not sign the
+   * `x-godaddy-signature-timestamp` header, so checking its age gave no
+   * protection against a replayed request. A timestamp age check will apply
+   * only to a future signature version that signs the timestamp.
    */
   maxTimestampAgeSeconds?: number;
 }
